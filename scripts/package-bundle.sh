@@ -163,25 +163,32 @@ if [[ -d "$GS_SCRIPTS_SRC/common" ]]; then
 fi
 rm -rf "$BUNDLE_DIR/files/share/gamescope/scripts/00-gamescope/displays"
 
-# Copy non-host-core shared libraries from staged trees into files/lib/
-for lib_root in \
-    "$GS_USR/lib" \
-    "$GS_USR/lib/x86_64-linux-gnu" \
-    "$GS_USR/lib64" \
-    "$ARG_STAGE_DIR/deps/usr/lib" \
-    "$ARG_STAGE_DIR/deps/usr/lib/x86_64-linux-gnu" \
-    "$ARG_STAGE_DIR/deps/usr/lib64"; do
-    [[ -d "$lib_root" ]] || continue
-    while IFS= read -r -d '' so_path; do
-        so_name="$(basename "$so_path")"
-        [[ "$so_name" == "libVkLayer_FROG_gamescope_wsi_x86_64.so" ]] && continue
-        if ! is_host_core_lib "$so_name"; then
-            cp -an "$so_path" "$BUNDLE_DIR/files/lib/"
-        fi
-    done < <(find "$lib_root" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' -print0)
-done
+# Copy runtime .so dependencies actually required by gamescope and the WSI layer
+# (excluding host-core libs), plus run RUNPATH/strip/ELF audits unless --skip-elf-audit.
+if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
+    command -v patchelf >/dev/null 2>&1 || { echo "ERROR: patchelf is required for bundling" >&2; exit 1; }
+    command -v readelf >/dev/null 2>&1 || { echo "ERROR: readelf is required for ELF audit" >&2; exit 1; }
+    command -v nm >/dev/null 2>&1 || { echo "ERROR: nm is required for WSI symbol audit" >&2; exit 1; }
+    command -v ldd >/dev/null 2>&1 || { echo "ERROR: ldd is required for dependency resolution" >&2; exit 1; }
 
-# Write portable relative WSI layer manifest JSON
+    RESOLVE_LD_PATH="$ARG_STAGE_DIR/deps/usr/lib:$GS_USR/lib:$GS_USR/lib/x86_64-linux-gnu:$GS_USR/lib64:${LD_LIBRARY_PATH:-}"
+    for root_elf in \
+        "$BUNDLE_DIR/files/bin/gamescope" \
+        "$BUNDLE_DIR/files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"; do
+        LD_LIBRARY_PATH="$RESOLVE_LD_PATH" ldd "$root_elf" 2>/dev/null \
+            | awk '/=> \// {print $1, $3}' \
+            | while read -r soname sopath; do
+                if [[ "$soname" != "libVkLayer_FROG_gamescope_wsi_x86_64.so" ]] \
+                    && [[ -f "$sopath" ]] \
+                    && ! is_host_core_lib "$soname" \
+                    && [[ ! -e "$BUNDLE_DIR/files/lib/$soname" ]]; then
+                    cp -aL "$sopath" "$BUNDLE_DIR/files/lib/$soname"
+                fi
+            done
+    done
+fi
+
+# Write portable relative WSI layer manifest JSON matching upstream environment gates
 cat > "$BUNDLE_DIR/files/share/vulkan/implicit_layer.d/VkLayer_FROG_gamescope_wsi.x86_64.json" <<'EOF'
 {
   "file_format_version": "1.0.0",
@@ -191,12 +198,15 @@ cat > "$BUNDLE_DIR/files/share/vulkan/implicit_layer.d/VkLayer_FROG_gamescope_ws
     "library_path": "../../../lib/libVkLayer_FROG_gamescope_wsi_x86_64.so",
     "api_version": "1.3.221",
     "implementation_version": "1",
-    "description": "Gamescope WSI (Window System Integration) Layer",
+    "description": "Gamescope WSI (XWayland Bypass) Layer (x86_64)",
     "functions": {
       "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion"
     },
+    "enable_environment": {
+      "ENABLE_GAMESCOPE_WSI": "1"
+    },
     "disable_environment": {
-      "DISABLE_LAYER_GAMESCOPE_WSI_1": "1"
+      "DISABLE_GAMESCOPE_WSI": "1"
     }
   }
 }
@@ -204,21 +214,6 @@ EOF
 
 # Set RUNPATH=$ORIGIN/../lib and run ELF audits unless --skip-elf-audit
 if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
-    command -v patchelf >/dev/null 2>&1 || { echo "ERROR: patchelf is required for bundling" >&2; exit 1; }
-    command -v readelf >/dev/null 2>&1 || { echo "ERROR: readelf is required for ELF audit" >&2; exit 1; }
-    command -v nm >/dev/null 2>&1 || { echo "ERROR: nm is required for WSI symbol audit" >&2; exit 1; }
-
-    # Resolve any additional non-host-core shared libs via ldd before patching RPATH
-    if command -v ldd >/dev/null 2>&1; then
-        LD_LIBRARY_PATH="$BUNDLE_DIR/files/lib:${LD_LIBRARY_PATH:-}" ldd "$BUNDLE_DIR/files/bin/gamescope" 2>/dev/null \
-            | awk '/=> \// {print $1, $3}' \
-            | while read -r soname sopath; do
-                if [[ -f "$sopath" ]] && ! is_host_core_lib "$soname" && [[ ! -e "$BUNDLE_DIR/files/lib/$soname" ]]; then
-                    cp -aL "$sopath" "$BUNDLE_DIR/files/lib/$soname"
-                fi
-            done
-    fi
-
     patchelf --set-rpath '$ORIGIN/../lib' "$BUNDLE_DIR/files/bin/gamescope"
     while IFS= read -r -d '' so_file; do
         if [[ -f "$so_file" && ! -L "$so_file" ]]; then
@@ -233,7 +228,7 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
         find "$BUNDLE_DIR/files/lib" -maxdepth 1 -type f -name '*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
     fi
 
-    # Audit 1: GLIBC <= 2.35 across all bundled ELF files
+    # Audit 1: GLIBC <= 2.35 across wrapper binary and all bundled ELF files
     while IFS= read -r -d '' elf; do
         [[ -L "$elf" ]] && continue
         if readelf -V "$elf" 2>/dev/null | grep -Eq 'GLIBC_2\.(3[6-9]|[4-9][0-9])'; then
@@ -241,7 +236,7 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
             readelf -V "$elf" | grep -E 'GLIBC_2\.(3[6-9]|[4-9][0-9])' >&2
             exit 1
         fi
-    done < <(find "$BUNDLE_DIR/files/bin" "$BUNDLE_DIR/files/lib" -maxdepth 1 -type f -print0)
+    done < <(find "$BUNDLE_DIR/dolphin-gamescope" "$BUNDLE_DIR/files/bin" "$BUNDLE_DIR/files/lib" -maxdepth 1 -type f -print0)
 
     # Audit 2: WSI layer must not export C++ stdlib / mangled _Z* symbols
     if nm -D --defined-only "$BUNDLE_DIR/files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so" \
@@ -252,7 +247,17 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
         exit 1
     fi
 
-    # Audit 3: NEEDED libraries must be either bundled in files/lib/ or in host core allowlist
+    # Audit 3: C++ stdlib must be statically linked into gamescope and WSI layer (no libstdc++.so DT_NEEDED)
+    for cpp_elf in \
+        "$BUNDLE_DIR/files/bin/gamescope" \
+        "$BUNDLE_DIR/files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"; do
+        if readelf -d "$cpp_elf" 2>/dev/null | grep -q 'libstdc++\.so'; then
+            echo "ERROR: $cpp_elf dynamically links libstdc++.so instead of static-libstdc++" >&2
+            exit 1
+        fi
+    done
+
+    # Audit 4: NEEDED libraries must be either bundled in files/lib/ or in host core allowlist
     while IFS= read -r -d '' elf; do
         [[ -L "$elf" ]] && continue
         while IFS= read -r needed; do
@@ -261,7 +266,7 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
                 exit 1
             fi
         done < <(readelf -d "$elf" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')
-    done < <(find "$BUNDLE_DIR/files/bin" "$BUNDLE_DIR/files/lib" -maxdepth 1 -type f -print0)
+    done < <(find "$BUNDLE_DIR/dolphin-gamescope" "$BUNDLE_DIR/files/bin" "$BUNDLE_DIR/files/lib" -maxdepth 1 -type f -print0)
 fi
 
 TARBALL="$ARG_OUT_DIR/${DOLPHIN_GAMESCOPE_TARBALL_NAME}"

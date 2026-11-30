@@ -77,6 +77,12 @@ dolphin-gamescope -W 1920 -H 1080 -w 1280 -h 720 -F fsr -b -- wine Game.exe
 | `DOLPHIN_GAMESCOPE_REFRESH` | Nested refresh limit (`-r`) |
 | `DOLPHIN_GAMESCOPE_UNFOCUSED_FPS` | Unfocused FPS limit (`-o`) |
 | `DOLPHIN_GAMESCOPE_WINDOW_MODE` | `fullscreen`, `borderless`, or `windowed` |
+| `DOLPHIN_GAMESCOPE_SHARPNESS` | Upscaler sharpness override (`0..20`) |
+| `DOLPHIN_GAMESCOPE_HDR` | Enable HDR output (`1`/`true`/`yes`) |
+| `DOLPHIN_GAMESCOPE_VRR` | Enable adaptive sync (`1`/`true`/`yes`) |
+| `DOLPHIN_GAMESCOPE_GRAB_CURSOR` | Override cursor grab (`1`/`true`/`yes` or `0`/`false`/`no`) |
+| `DOLPHIN_GAMESCOPE_MANGOAPP` | Enable `--mangoapp` overlay if installed (`1`/`true`/`yes`) |
+| `DOLPHIN_GAMESCOPE_EXPOSE_WAYLAND` | Keep `PROTON_ENABLE_WAYLAND` and pass `--expose-wayland` (`1`/`true`/`yes`) |
 | `DOLPHIN_GAMESCOPE_BACKEND` | Force Gamescope nested backend (`wayland` or `sdl`) |
 | `DOLPHIN_GAMESCOPE_KEEP_STEAM_RUNTIME_LD=1` | Keep `steam-runtime` segments inside `LD_LIBRARY_PATH` |
 

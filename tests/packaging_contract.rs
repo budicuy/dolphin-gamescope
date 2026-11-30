@@ -137,7 +137,7 @@ fn package_bundle_creates_portable_layout_strips_handheld_lua_and_writes_relativ
     assert_eq!(meta["schema_version"], 1);
     assert_eq!(meta["version"], "dolphin-gamescope-0.1.0");
 
-    // Relative WSI layer JSON check
+    // Relative WSI layer JSON check matching upstream Gamescope environment gates
     let wsi_json_path =
         bundle_dir.join("files/share/vulkan/implicit_layer.d/VkLayer_FROG_gamescope_wsi.x86_64.json");
     let wsi_raw = fs::read_to_string(&wsi_json_path).expect("read WSI layer JSON");
@@ -145,6 +145,14 @@ fn package_bundle_creates_portable_layout_strips_handheld_lua_and_writes_relativ
     assert_eq!(
         wsi["layer"]["library_path"],
         "../../../lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"
+    );
+    assert_eq!(
+        wsi["layer"]["enable_environment"]["ENABLE_GAMESCOPE_WSI"],
+        "1"
+    );
+    assert_eq!(
+        wsi["layer"]["disable_environment"]["DISABLE_GAMESCOPE_WSI"],
+        "1"
     );
 
     // Tarball created
@@ -221,16 +229,12 @@ fn wsi_version_script_exports_only_vulkan_layer_entrypoints() {
 
     assert!(content.contains("global:"), "missing global: section");
     assert!(
-        content.contains("vkNegotiateLoaderLayerInterfaceVersion"),
-        "missing vkNegotiateLoaderLayerInterfaceVersion"
+        content.contains("vkNegotiateLoaderLayerInterfaceVersion;"),
+        "missing vkNegotiateLoaderLayerInterfaceVersion;"
     );
     assert!(
-        content.contains("vkGetInstanceProcAddr"),
-        "missing vkGetInstanceProcAddr"
-    );
-    assert!(
-        content.contains("vkGetDeviceProcAddr"),
-        "missing vkGetDeviceProcAddr"
+        !content.contains("vkGetInstanceProcAddr") && !content.contains("vkGetDeviceProcAddr"),
+        "lld --no-undefined-version rejects undefined static WSI symbols in global:"
     );
     assert!(content.contains("local:"), "missing local: section");
     assert!(content.contains("*;"), "missing local wildcard '*;'");

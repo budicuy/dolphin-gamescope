@@ -30,7 +30,7 @@ fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
     write_mock_executable(
         &root.join("files/bin/gamescope"),
         &format!(
-            "#!/bin/sh\nprintf 'VK=%s\\nARGS=%s\\n' \"$VK_ADD_LAYER_PATH\" \"$*\" > \"{}\"\n",
+            "#!/bin/sh\nprintf 'VK=%s\\nPW=%s\\nARGS=%s\\n' \"$VK_ADD_LAYER_PATH\" \"$PROTON_ENABLE_WAYLAND\" \"$*\" > \"{}\"\n",
             capture_file.display()
         ),
     );
@@ -149,4 +149,24 @@ fn cli_end_to_end_preset_and_passthrough_against_mock_gamescope() {
         st_degrade.status.success(),
         "degraded preset launch must still succeed"
     );
+
+    // 4. PROTON_ENABLE_WAYLAND=1 is cleared by default and preserved only with --expose-wayland
+    let st_clear_pw = Command::new(&exe)
+        .env("PROTON_ENABLE_WAYLAND", "1")
+        .args(["--", "game.exe"])
+        .output()
+        .unwrap();
+    assert!(st_clear_pw.status.success());
+    let rec_clear = fs::read_to_string(&capture).unwrap();
+    assert!(rec_clear.contains("PW=\n"), "expected PROTON_ENABLE_WAYLAND cleared: {rec_clear}");
+    assert!(String::from_utf8_lossy(&st_clear_pw.stderr).contains("PROTON_ENABLE_WAYLAND"));
+
+    let st_keep_pw = Command::new(&exe)
+        .env("PROTON_ENABLE_WAYLAND", "1")
+        .args(["--expose-wayland", "--", "game.exe"])
+        .status()
+        .unwrap();
+    assert!(st_keep_pw.success());
+    let rec_keep = fs::read_to_string(&capture).unwrap();
+    assert!(rec_keep.contains("PW=1\n"), "expected PROTON_ENABLE_WAYLAND preserved: {rec_keep}");
 }

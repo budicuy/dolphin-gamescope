@@ -8,12 +8,13 @@ BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/build}"
 SRC_DIR="${SRC_DIR:-$BUILD_DIR/src}"
 STAGE_DIR="${STAGE_DIR:-$BUILD_DIR/stage}"
 STAMP_DIR="${STAMP_DIR:-$BUILD_DIR/.stamps}"
+DEP_STAMP_DIR="${DEP_STAMP_DIR:-$STAMP_DIR/deps}"
 DIST_DIR="${DIST_DIR:-$REPO_ROOT/dist}"
 DOLPHIN_MARCH="${DOLPHIN_MARCH:-x86-64-v3}"
 DOLPHIN_ARCH_LABEL="${DOLPHIN_MARCH//-/_}"
 DOLPHIN_GAMESCOPE_TARBALL_NAME="${DOLPHIN_GAMESCOPE_TARBALL_NAME:-Dolphin-Gamescope-${DOLPHIN_ARCH_LABEL}-${DOLPHIN_GAMESCOPE_RELEASE_TAG}-${DOLPHIN_GAMESCOPE_RELEASE_DATE}.tar.zst}"
 
-mkdir -p "$BUILD_DIR" "$SRC_DIR" "$STAGE_DIR" "$STAMP_DIR" "$DIST_DIR"
+mkdir -p "$BUILD_DIR" "$SRC_DIR" "$STAGE_DIR" "$STAMP_DIR" "$DEP_STAMP_DIR" "$DIST_DIR"
 
 if [[ "${CCACHE_DISABLE:-0}" != "1" ]] && command -v ccache >/dev/null 2>&1; then
     export CCACHE_DIR="${CCACHE_DIR:-$HOME/.cache/ccache}"
@@ -63,21 +64,26 @@ ensure_git_checkout() {
 stamp_matches() {
     local component="$1"
     local expected="$2"
-    local stamp_file="$STAMP_DIR/${component}.stamp"
+    local stamp_root="${3:-$STAMP_DIR}"
+    local stamp_file="$stamp_root/${component}.stamp"
     [[ -f "$stamp_file" ]] && [[ "$(cat "$stamp_file")" == "$expected" ]]
 }
 
 write_stamp() {
     local component="$1"
     local value="$2"
-    printf '%s\n' "$value" > "$STAMP_DIR/${component}.stamp"
+    local stamp_root="${3:-$STAMP_DIR}"
+    mkdir -p "$stamp_root"
+    printf '%s\n' "$value" > "$stamp_root/${component}.stamp"
 }
 
 write_meson_clang_native_file() {
     local out_file="$1"
     local cc_bin="${2:-$DOLPHIN_CC}"
     local cxx_bin="${3:-$DOLPHIN_CXX}"
-    local extra_cpp_link_args="${4:-}"
+    local extra_compile_args="${4:-}"
+    local extra_link_args="${5:-}"
+    local extra_cpp_link_args="${6:-}"
 
     local c_cmd="'${cc_bin}'"
     local cpp_cmd="'${cxx_bin}'"
@@ -86,7 +92,19 @@ write_meson_clang_native_file() {
         cpp_cmd="['${CC_WRAPPER}', '${cxx_bin}']"
     fi
 
+    local c_flags="'-march=${DOLPHIN_MARCH}', '-mtune=generic', '-flto=thin'"
+    local cpp_flags="'-march=${DOLPHIN_MARCH}', '-mtune=generic', '-flto=thin'"
+    if [[ -n "$extra_compile_args" ]]; then
+        c_flags="${c_flags}, ${extra_compile_args}"
+        cpp_flags="${cpp_flags}, ${extra_compile_args}"
+    fi
+
+    local c_link="'-fuse-ld=lld', '-flto=thin', '-Wl,-O2'"
     local cpp_link="'-fuse-ld=lld', '-flto=thin', '-Wl,-O2'"
+    if [[ -n "$extra_link_args" ]]; then
+        c_link="${c_link}, ${extra_link_args}"
+        cpp_link="${cpp_link}, ${extra_link_args}"
+    fi
     if [[ -n "$extra_cpp_link_args" ]]; then
         cpp_link="${cpp_link}, ${extra_cpp_link_args}"
     fi
@@ -100,9 +118,9 @@ strip = '${DOLPHIN_STRIP}'
 pkg-config = 'pkg-config'
 
 [built-in options]
-c_args = ['-march=${DOLPHIN_MARCH}', '-mtune=generic', '-flto=thin']
-cpp_args = ['-march=${DOLPHIN_MARCH}', '-mtune=generic', '-flto=thin']
-c_link_args = ['-fuse-ld=lld', '-flto=thin', '-Wl,-O2']
+c_args = [${c_flags}]
+cpp_args = [${cpp_flags}]
+c_link_args = [${c_link}]
 cpp_link_args = [${cpp_link}]
 
 [host_machine]

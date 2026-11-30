@@ -31,6 +31,7 @@ ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
 export PATH="$DEPS_PREFIX/bin:$PATH"
 export PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/lib/x86_64-linux-gnu/pkgconfig:$DEPS_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
 export CMAKE_PREFIX_PATH="$DEPS_PREFIX:${CMAKE_PREFIX_PATH:-}"
+export LD_LIBRARY_PATH="$DEPS_PREFIX/lib:${LD_LIBRARY_PATH:-}"
 
 # Wrapper for C++ link step: applies -static-libstdc++ globally, and adds
 # --version-script + --exclude-libs,ALL specifically when linking the WSI layer .so
@@ -56,7 +57,13 @@ EOF
 chmod +x "$WSI_CXX_WRAPPER"
 
 NATIVE_FILE="$BUILD_DIR/meson-clang-gamescope.ini"
-write_meson_clang_native_file "$NATIVE_FILE" "$DOLPHIN_CC" "$WSI_CXX_WRAPPER" "'-static-libstdc++'"
+write_meson_clang_native_file \
+    "$NATIVE_FILE" \
+    "$DOLPHIN_CC" \
+    "$WSI_CXX_WRAPPER" \
+    "'-isystem', '${DEPS_PREFIX}/include'" \
+    "'-L${DEPS_PREFIX}/lib', '-Wl,-rpath-link,${DEPS_PREFIX}/lib'" \
+    "'-static-libstdc++'"
 
 rm -rf "$GS_BLD" "$GS_STAGE"
 meson setup "$GS_BLD" "$GS_SRC" \

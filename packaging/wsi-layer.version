@@ -1,8 +1,6 @@
 {
   global:
     vkNegotiateLoaderLayerInterfaceVersion;
-    vkGetInstanceProcAddr;
-    vkGetDeviceProcAddr;
   local:
     *;
 };
