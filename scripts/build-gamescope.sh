@@ -64,6 +64,8 @@ meson setup "$GS_BLD" "$GS_SRC" \
     --prefix=/usr \
     --libdir=lib \
     -Dbuildtype=release \
+    -Dwerror=false \
+    -Dwlroots:werror=false \
     -Ddrm_backend=disabled \
     -Dsdl2_backend=enabled \
     -Denable_gamescope=true \

@@ -73,10 +73,21 @@ is_host_core_lib() {
         libvulkan.so.*|\
         libwayland-client.so.*|\
         libdrm.so.*|\
-        libxkbcommon.so.*|\
         libX11.so.*|\
         libX11-xcb.so.*|\
-        libxcb*.so.*|\
+        libxcb.so.*|\
+        libxcb-composite.so.*|\
+        libxcb-ewmh.so.*|\
+        libxcb-icccm.so.*|\
+        libxcb-render.so.*|\
+        libxcb-res.so.*|\
+        libxcb-shm.so.*|\
+        libxcb-dri*.so.*|\
+        libxcb-present.so.*|\
+        libxcb-sync.so.*|\
+        libxcb-randr.so.*|\
+        libxcb-glx.so.*|\
+        libxcb-shape.so.*|\
         libXext.so.*|\
         libXrender.so.*|\
         libXfixes.so.*|\

@@ -108,4 +108,73 @@ build_meson_dep "pixman" "$PIXMAN_REPO" "$PIXMAN_REF" \
     -Ddemos=disabled \
     -Dgtk=disabled
 
+# 7. seatd / libseat (static internal lib so Ubuntu 22.04 does not need libseat-dev)
+build_meson_dep "seatd" "$SEATD_REPO" "$SEATD_REF" \
+    -Ddefault_library=static \
+    -Dserver=disabled \
+    -Dexamples=disabled \
+    -Dman-pages=disabled
+
+# 8. xcb-proto + libxcb (>= 1.15 for xcb-xfixes used by wlroots 0.20)
+XCB_STAMP="libxcb-${XCB_PROTO_REF}-${LIBXCB_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}"
+if ! stamp_matches "libxcb" "$XCB_STAMP"; then
+    XCB_PROTO_SRC="$SRC_DIR/xcb-proto"
+    XCB_PROTO_BLD="$BUILD_DIR/build-xcb-proto"
+    ensure_git_checkout "$XCB_PROTO_REPO" "$XCB_PROTO_REF" "$XCB_PROTO_SRC"
+    rm -rf "$XCB_PROTO_BLD"
+    mkdir -p "$XCB_PROTO_BLD"
+    (
+        cd "$XCB_PROTO_SRC"
+        NOCONFIGURE=1 ./autogen.sh
+    )
+    (
+        cd "$XCB_PROTO_BLD"
+        "$XCB_PROTO_SRC/configure" --prefix=/usr
+        make -j"$(nproc)"
+        make install DESTDIR="$STAGE_DIR/deps"
+    )
+
+    LIBXCB_SRC="$SRC_DIR/libxcb"
+    LIBXCB_BLD="$BUILD_DIR/build-libxcb"
+    ensure_git_checkout "$LIBXCB_REPO" "$LIBXCB_REF" "$LIBXCB_SRC"
+    rm -rf "$LIBXCB_BLD"
+    mkdir -p "$LIBXCB_BLD"
+    (
+        cd "$LIBXCB_SRC"
+        NOCONFIGURE=1 ./autogen.sh
+    )
+    (
+        cd "$LIBXCB_BLD"
+        CC="${DOLPHIN_CC}" \
+        CFLAGS="-O2 -march=${DOLPHIN_MARCH} -mtune=generic" \
+        "$LIBXCB_SRC/configure" \
+            --prefix=/usr \
+            --libdir=/usr/lib \
+            --disable-static \
+            --disable-devel-docs
+        make -j"$(nproc)"
+        make install DESTDIR="$STAGE_DIR/deps"
+    )
+    write_stamp "libxcb" "$XCB_STAMP"
+else
+    echo "[libxcb] up-to-date (${LIBXCB_REF})"
+fi
+
+# 9. Synthesize xwayland.pc if host distro (e.g. Ubuntu 22.04) ships /usr/bin/Xwayland without pkg-config metadata
+if ! pkg-config --exists xwayland; then
+    mkdir -p "$DEPS_PREFIX/share/pkgconfig"
+    cat > "$DEPS_PREFIX/share/pkgconfig/xwayland.pc" <<'EOF'
+prefix=/usr
+xwayland=/usr/bin/Xwayland
+have_listenfd=true
+have_no_touch_pointer_emulation=true
+have_force_xrandr_emulation=true
+have_terminate_delay=true
+
+Name: Xwayland
+Description: X Server for Wayland
+Version: 22.1.1
+EOF
+fi
+
 echo "[deps] all staged into $DEPS_PREFIX"

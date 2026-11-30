@@ -58,6 +58,12 @@ fn versions_env_defines_required_upstream_pins() {
         "LIBXKBCOMMON_REF",
         "PIXMAN_REPO",
         "PIXMAN_REF",
+        "SEATD_REPO",
+        "SEATD_REF",
+        "XCB_PROTO_REPO",
+        "XCB_PROTO_REF",
+        "LIBXCB_REPO",
+        "LIBXCB_REF",
     ];
 
     for key in required_keys {
@@ -102,6 +108,8 @@ fn license_and_third_party_notices_are_complete() {
         "libdrm",
         "xkbcommon",
         "pixman",
+        "seatd",
+        "libxcb",
         "Vulkan-Headers",
         "Rust Runtime",
         "Dynamically Linked Host Libraries",

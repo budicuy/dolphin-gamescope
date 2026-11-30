@@ -21,6 +21,8 @@ Full verbatim license texts are included in the `licenses/` directory of both th
 | `libdrm` | `libdrm-2.4.134` | MIT | https://gitlab.freedesktop.org/mesa/drm | `licenses/MIT.txt` |
 | `xkbcommon` (`libxkbcommon`) | `xkbcommon-1.9.2` | MIT | https://github.com/xkbcommon/libxkbcommon | `licenses/MIT.txt` |
 | `pixman` | `pixman-0.46.4` | MIT | https://gitlab.freedesktop.org/pixman/pixman | `licenses/MIT.txt` |
+| `seatd` (`libseat`) | `0.9.3` | MIT | https://git.sr.ht/~kennylevinsen/seatd | `licenses/MIT.txt` |
+| `libxcb` / `xcb-proto` (`libxcb-xfixes`) | `libxcb-1.17.0` | MIT | https://gitlab.freedesktop.org/xorg/lib/libxcb | `licenses/MIT.txt` |
 
 ## Rust Runtime Dependencies (Compiled into `dolphin-gamescope`)
 
@@ -45,11 +47,11 @@ Development-only crates (`tempfile`, `rustix`, `linux-raw-sys`, `getrandom`, `fa
 
 ## Dynamically Linked Host Libraries (Not Bundled)
 
-Dolphin Gamescope links dynamically at runtime against system libraries installed on the user's Linux distribution (`glibc`, `libgcc_s.so.1`, `libvulkan.so.1`, `libwayland-client.so.0`, `libdrm.so.2`, `libxkbcommon.so.0`, `X11`/`xcb` runtime libraries, and the system `Xwayland` binary). None of these host shared libraries are redistributed inside the release tarball.
+Dolphin Gamescope links dynamically at runtime against core system libraries installed on the user's Linux distribution (`glibc`, `libgcc_s.so.1`, `libvulkan.so.1`, `libwayland-client.so.0`, `libdrm.so.2`, core `X11`/`xcb` runtime libraries, `libudev`, and the system `Xwayland` binary). Version-sensitive dependencies used internally by the compositor (`wayland-server`, `libxkbcommon`, `libxcb-xfixes`, `pixman`, `SDL2`, `LuaJIT`, `lcms2`) are linked statically or bundled inside `files/lib/`.
 
 ## Credits
 
-Dolphin Gamescope is made possible by Valve Corporation and the Gamescope contributors, the `wlroots` and `vkroots` contributors, Joshua Ashton, Patrick Mours (ReShade), the OpenColorIO contributors, the Wayland, `libdrm`, `libxkbcommon`, `pixman`, `SDL2`, `LuaJIT`, and `lcms2` contributors, the Khronos Group, and the Rust ecosystem contributors.
+Dolphin Gamescope is made possible by Valve Corporation and the Gamescope contributors, the `wlroots`, `vkroots`, and `seatd` contributors, Joshua Ashton, Patrick Mours (ReShade), the OpenColorIO contributors, the Wayland, `libdrm`, `libxkbcommon`, `libxcb`, `pixman`, `SDL2`, `LuaJIT`, and `lcms2` contributors, the Khronos Group, and the Rust ecosystem contributors.
 
 ### Attribution and License Corrections
 
