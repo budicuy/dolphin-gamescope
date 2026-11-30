@@ -14,7 +14,7 @@ VERSION_SCRIPT="$REPO_ROOT/packaging/wsi-layer.version"
 
 [[ -f "$VERSION_SCRIPT" ]] || { echo "Missing version script: $VERSION_SCRIPT" >&2; exit 1; }
 
-STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-dmabuf-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
+STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-dmabuf-sdl2-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
 if stamp_matches "gamescope" "$STAMP_VAL"; then
     echo "[gamescope] up-to-date ($GAMESCOPE_REF)"
     exit 0
@@ -24,7 +24,7 @@ echo "[gamescope] checking out $GAMESCOPE_REF..."
 ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
 
 # Upstream gamescope 3.17.0 portability/header-guard fixes for Ubuntu 22.04
-# (Linux 5.15 UAPI headers) and -Ddrm_backend=disabled (HAVE_DRM=0):
+# (Linux 5.15 UAPI headers, SDL 2.0.20) and -Ddrm_backend=disabled (HAVE_DRM=0):
 # 1) src/drm_include.h includes <drm_mode.h> unconditionally while src/hdmi.h
 #    guards <drm_mode.h> behind `#if HAVE_DRM`, causing struct redefinitions.
 # 2) src/wlserver.cpp guards `#include <wlr/backend/libinput.h>` behind
@@ -33,10 +33,13 @@ ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
 #    unconditionally (and libinput_dep + udev_dep are linked unconditionally).
 # 3) src/Timeline.cpp uses DMA_BUF_IOCTL_EXPORT_SYNC_FILE (Linux 6.0+ UAPI),
 #    absent from Ubuntu 22.04's 5.15 <linux/dma-buf.h>.
-python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" "$GS_SRC/src/Timeline.cpp" <<'PY'
+# 4) src/Backends/SDLBackend.cpp already guards SDL_GetWindowSizeInPixels with
+#    `#if SDL_VERSION_ATLEAST(2, 26, 0)` but calls SDL_{Set,Get}PrimarySelectionText
+#    (also added in SDL 2.26) unguarded against Ubuntu 22.04 SDL 2.0.20.
+python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" "$GS_SRC/src/Timeline.cpp" "$GS_SRC/src/Backends/SDLBackend.cpp" <<'PY'
 import sys
 
-hdmi_path, wlserver_path, timeline_path = sys.argv[1], sys.argv[2], sys.argv[3]
+hdmi_path, wlserver_path, timeline_path, sdl_path = sys.argv[1:5]
 
 hdmi_text = open(hdmi_path, "r", encoding="utf-8").read()
 hdmi_old = "#if HAVE_DRM\n#include <drm_mode.h>"
@@ -73,6 +76,41 @@ elif tl_old in tl_text:
     print("[gamescope] added Linux 6.0 dma-buf sync_file UAPI fallback in Timeline.cpp")
 else:
     raise SystemExit(f"unexpected Timeline.cpp header layout in {timeline_path}")
+
+sdl_text = open(sdl_path, "r", encoding="utf-8").read()
+sdl_set_old = "\t\telse if (eSelection == GAMESCOPE_SELECTION_PRIMARY)\n\t\t\tSDL_SetPrimarySelectionText(szContents->c_str());"
+sdl_set_new = (
+    "#if SDL_VERSION_ATLEAST(2, 26, 0)\n"
+    "\t\telse if (eSelection == GAMESCOPE_SELECTION_PRIMARY)\n"
+    "\t\t\tSDL_SetPrimarySelectionText(szContents->c_str());\n"
+    "#endif"
+)
+sdl_get_old = (
+    "\t\t\t\t\tchar *pClipBoard = SDL_GetClipboardText();\n"
+    "\t\t\t\t\tchar *pPrimarySelection = SDL_GetPrimarySelectionText();\n\n"
+    "\t\t\t\t\tgamescope_set_selection(pClipBoard, GAMESCOPE_SELECTION_CLIPBOARD);\n"
+    "\t\t\t\t\tgamescope_set_selection(pPrimarySelection, GAMESCOPE_SELECTION_PRIMARY);\n\n"
+    "\t\t\t\t\tSDL_free(pClipBoard);\n"
+    "\t\t\t\t\tSDL_free(pPrimarySelection);"
+)
+sdl_get_new = (
+    "\t\t\t\t\tchar *pClipBoard = SDL_GetClipboardText();\n"
+    "\t\t\t\t\tgamescope_set_selection(pClipBoard, GAMESCOPE_SELECTION_CLIPBOARD);\n"
+    "\t\t\t\t\tSDL_free(pClipBoard);\n"
+    "#if SDL_VERSION_ATLEAST(2, 26, 0)\n"
+    "\t\t\t\t\tchar *pPrimarySelection = SDL_GetPrimarySelectionText();\n"
+    "\t\t\t\t\tgamescope_set_selection(pPrimarySelection, GAMESCOPE_SELECTION_PRIMARY);\n"
+    "\t\t\t\t\tSDL_free(pPrimarySelection);\n"
+    "#endif"
+)
+if sdl_set_new in sdl_text and sdl_get_new in sdl_text:
+    pass
+elif sdl_text.count(sdl_set_old) == 2 and sdl_get_old in sdl_text:
+    sdl_updated = sdl_text.replace(sdl_set_old, sdl_set_new).replace(sdl_get_old, sdl_get_new, 1)
+    open(sdl_path, "w", encoding="utf-8").write(sdl_updated)
+    print("[gamescope] guarded SDL 2.26 primary selection calls with SDL_VERSION_ATLEAST")
+else:
+    raise SystemExit(f"unexpected SDLBackend.cpp primary selection layout in {sdl_path}")
 PY
 
 (
