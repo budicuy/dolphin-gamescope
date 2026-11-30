@@ -14,7 +14,7 @@ VERSION_SCRIPT="$REPO_ROOT/packaging/wsi-layer.version"
 
 [[ -f "$VERSION_SCRIPT" ]] || { echo "Missing version script: $VERSION_SCRIPT" >&2; exit 1; }
 
-STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-dmabuf-sdl2-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
+STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-dmabuf-sdl2-drmlink-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
 if stamp_matches "gamescope" "$STAMP_VAL"; then
     echo "[gamescope] up-to-date ($GAMESCOPE_REF)"
     exit 0
@@ -36,10 +36,12 @@ ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
 # 4) src/Backends/SDLBackend.cpp already guards SDL_GetWindowSizeInPixels with
 #    `#if SDL_VERSION_ATLEAST(2, 26, 0)` but calls SDL_{Set,Get}PrimarySelectionText
 #    (also added in SDL 2.26) unguarded against Ubuntu 22.04 SDL 2.0.20.
-python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" "$GS_SRC/src/Timeline.cpp" "$GS_SRC/src/Backends/SDLBackend.cpp" <<'PY'
+# 5) src/wlserver.cpp and src/steamcompmgr.cpp reference 3 symbols defined only
+#    in Backends/DRMBackend.cpp without `#if HAVE_DRM` guards when linking.
+python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" "$GS_SRC/src/Timeline.cpp" "$GS_SRC/src/Backends/SDLBackend.cpp" "$GS_SRC/src/steamcompmgr.cpp" <<'PY'
 import sys
 
-hdmi_path, wlserver_path, timeline_path, sdl_path = sys.argv[1:5]
+hdmi_path, wlserver_path, timeline_path, sdl_path, scm_path = sys.argv[1:6]
 
 hdmi_text = open(hdmi_path, "r", encoding="utf-8").read()
 hdmi_old = "#if HAVE_DRM\n#include <drm_mode.h>"
@@ -50,14 +52,52 @@ if hdmi_old in hdmi_text:
 elif hdmi_new not in hdmi_text:
     raise SystemExit(f"unexpected hdmi.h include guard layout in {hdmi_path}")
 
-wls_text = open(wlserver_path, "r", encoding="utf-8").read()
+wls_orig = open(wlserver_path, "r", encoding="utf-8").read()
+wls_text = wls_orig
 wls_old = "#if HAVE_DRM\n#include <wlr/backend/libinput.h>\n#endif"
 wls_new = "#include <wlr/backend/libinput.h>\n#include <libudev.h>"
-if wls_old in wls_text:
-    open(wlserver_path, "w", encoding="utf-8").write(wls_text.replace(wls_old, wls_new, 1))
+if wls_new in wls_text:
+    pass
+elif wls_old in wls_text:
+    wls_text = wls_text.replace(wls_old, wls_new, 1)
     print("[gamescope] un-gated wlserver.cpp <wlr/backend/libinput.h> and added <libudev.h>")
-elif wls_new not in wls_text:
+else:
     raise SystemExit(f"unexpected wlserver.cpp libinput include guard layout in {wlserver_path}")
+
+wls_sync_old = "extern gamescope::ConVar<bool> cv_drm_debug_disable_explicit_sync;"
+wls_sync_new = (
+    "#if HAVE_DRM\n"
+    "extern gamescope::ConVar<bool> cv_drm_debug_disable_explicit_sync;\n"
+    "#else\n"
+    "static constexpr bool cv_drm_debug_disable_explicit_sync = false;\n"
+    "#endif"
+)
+if wls_sync_new in wls_text:
+    pass
+elif wls_sync_old in wls_text:
+    wls_text = wls_text.replace(wls_sync_old, wls_sync_new, 1)
+    print("[gamescope] guarded wlserver.cpp cv_drm_debug_disable_explicit_sync for HAVE_DRM=0")
+else:
+    raise SystemExit(f"unexpected wlserver.cpp explicit-sync convar layout in {wlserver_path}")
+
+wls_sleep_old = "void drm_sleep_screen( gamescope::GamescopeScreenType eType, bool bSleep );"
+wls_sleep_new = (
+    "#if HAVE_DRM\n"
+    "void drm_sleep_screen( gamescope::GamescopeScreenType eType, bool bSleep );\n"
+    "#else\n"
+    "static inline void drm_sleep_screen( gamescope::GamescopeScreenType, bool ) {}\n"
+    "#endif"
+)
+if wls_sleep_new in wls_text:
+    pass
+elif wls_sleep_old in wls_text:
+    wls_text = wls_text.replace(wls_sleep_old, wls_sleep_new, 1)
+    print("[gamescope] guarded wlserver.cpp drm_sleep_screen for HAVE_DRM=0")
+else:
+    raise SystemExit(f"unexpected wlserver.cpp drm_sleep_screen layout in {wlserver_path}")
+
+if wls_text != wls_orig:
+    open(wlserver_path, "w", encoding="utf-8").write(wls_text)
 
 tl_text = open(timeline_path, "r", encoding="utf-8").read()
 tl_old = "#include <linux/dma-buf.h>"
@@ -111,6 +151,23 @@ elif sdl_text.count(sdl_set_old) == 2 and sdl_get_old in sdl_text:
     print("[gamescope] guarded SDL 2.26 primary selection calls with SDL_VERSION_ATLEAST")
 else:
     raise SystemExit(f"unexpected SDLBackend.cpp primary selection layout in {sdl_path}")
+
+scm_text = open(scm_path, "r", encoding="utf-8").read()
+scm_old = "extern int g_nDynamicRefreshHz;"
+scm_new = (
+    "#if HAVE_DRM\n"
+    "extern int g_nDynamicRefreshHz;\n"
+    "#else\n"
+    "static constexpr int g_nDynamicRefreshHz = 0;\n"
+    "#endif"
+)
+if scm_new in scm_text:
+    pass
+elif scm_old in scm_text:
+    open(scm_path, "w", encoding="utf-8").write(scm_text.replace(scm_old, scm_new, 1))
+    print("[gamescope] guarded steamcompmgr.cpp g_nDynamicRefreshHz for HAVE_DRM=0")
+else:
+    raise SystemExit(f"unexpected steamcompmgr.cpp g_nDynamicRefreshHz layout in {scm_path}")
 PY
 
 (
