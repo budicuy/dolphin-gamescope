@@ -120,7 +120,6 @@ jobs:
             libxcb-icccm4-dev \
             libxcb-render0-dev \
             libxcb-res0-dev \
-            libxcb-errors-dev \
             libxdamage-dev \
             libxcomposite-dev \
             libxcursor-dev \
