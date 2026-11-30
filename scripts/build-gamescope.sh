@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPTS_DIR/common.sh"
+
+detect_clang_toolchain
+
+DEPS_PREFIX="$STAGE_DIR/deps/usr"
+GS_SRC="$SRC_DIR/gamescope"
+GS_BLD="$BUILD_DIR/build-gamescope"
+GS_STAGE="$STAGE_DIR/gamescope"
+VERSION_SCRIPT="$REPO_ROOT/packaging/wsi-layer.version"
+
+[[ -f "$VERSION_SCRIPT" ]] || { echo "Missing version script: $VERSION_SCRIPT" >&2; exit 1; }
+
+STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
+if stamp_matches "gamescope" "$STAMP_VAL"; then
+    echo "[gamescope] up-to-date ($GAMESCOPE_REF)"
+    exit 0
+fi
+
+echo "[gamescope] checking out $GAMESCOPE_REF..."
+ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
+
+(
+    cd "$GS_SRC"
+    meson subprojects download || true
+)
+
+export PATH="$DEPS_PREFIX/bin:$PATH"
+export PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/lib/x86_64-linux-gnu/pkgconfig:$DEPS_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+export CMAKE_PREFIX_PATH="$DEPS_PREFIX:${CMAKE_PREFIX_PATH:-}"
+
+# Wrapper for C++ link step: applies -static-libstdc++ globally, and adds
+# --version-script + --exclude-libs,ALL specifically when linking the WSI layer .so
+# so C++ stdlib symbols never leak into host Vulkan/game processes.
+WSI_CXX_WRAPPER="$BUILD_DIR/gamescope-cxx-wrapper.sh"
+cat > "$WSI_CXX_WRAPPER" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+args=("\$@")
+is_wsi=0
+for arg in "\${args[@]}"; do
+    if [[ "\$arg" == *"libVkLayer_FROG_gamescope_wsi"* ]]; then
+        is_wsi=1
+        break
+    fi
+done
+if [[ "\$is_wsi" -eq 1 ]]; then
+    exec "$DOLPHIN_CXX" "\${args[@]}" -static-libstdc++ -Wl,--version-script="$VERSION_SCRIPT" -Wl,--exclude-libs,ALL
+else
+    exec "$DOLPHIN_CXX" "\${args[@]}"
+fi
+EOF
+chmod +x "$WSI_CXX_WRAPPER"
+
+NATIVE_FILE="$BUILD_DIR/meson-clang-gamescope.ini"
+write_meson_clang_native_file "$NATIVE_FILE" "$DOLPHIN_CC" "$WSI_CXX_WRAPPER" "'-static-libstdc++'"
+
+rm -rf "$GS_BLD" "$GS_STAGE"
+meson setup "$GS_BLD" "$GS_SRC" \
+    --native-file "$NATIVE_FILE" \
+    --prefix=/usr \
+    --libdir=lib \
+    -Dbuildtype=release \
+    -Ddrm_backend=disabled \
+    -Dsdl2_backend=enabled \
+    -Denable_gamescope=true \
+    -Denable_gamescope_wsi_layer=true \
+    -Denable_openvr_support=false \
+    -Dpipewire=disabled \
+    -Davif_screenshots=disabled \
+    -Dinput_emulation=disabled \
+    -Denable_zenity=false \
+    -Denable_tests=false \
+    -Dbenchmark=disabled \
+    -Drt_cap=disabled
+
+meson compile -C "$GS_BLD" -j "$(nproc)"
+DESTDIR="$GS_STAGE" meson install -C "$GS_BLD" --no-rebuild
+write_stamp "gamescope" "$STAMP_VAL"
+echo "[gamescope] staged into $GS_STAGE"
