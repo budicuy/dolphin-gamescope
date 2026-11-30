@@ -14,7 +14,7 @@ VERSION_SCRIPT="$REPO_ROOT/packaging/wsi-layer.version"
 
 [[ -f "$VERSION_SCRIPT" ]] || { echo "Missing version script: $VERSION_SCRIPT" >&2; exit 1; }
 
-STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
+STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-drm-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
 if stamp_matches "gamescope" "$STAMP_VAL"; then
     echo "[gamescope] up-to-date ($GAMESCOPE_REF)"
     exit 0
@@ -22,6 +22,20 @@ fi
 
 echo "[gamescope] checking out $GAMESCOPE_REF..."
 ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
+
+# Upstream gamescope 3.17.0 src/drm_include.h includes <drm_mode.h> unconditionally
+# while src/hdmi.h guards <drm_mode.h> behind `#if HAVE_DRM`, causing struct
+# redefinition errors when building with -Ddrm_backend=disabled. Ensure hdmi.h
+# uses the staged <drm_mode.h> header consistently.
+python3 - "$GS_SRC/src/hdmi.h" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, "r", encoding="utf-8").read()
+updated = text.replace("#if HAVE_DRM\n#include <drm_mode.h>", "#if 1\n#include <drm_mode.h>", 1)
+if updated != text:
+    open(path, "w", encoding="utf-8").write(updated)
+    print("[gamescope] applied hdmi.h <drm_mode.h> header guard for drm_backend=disabled")
+PY
 
 (
     cd "$GS_SRC"
