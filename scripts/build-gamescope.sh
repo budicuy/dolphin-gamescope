@@ -14,7 +14,7 @@ VERSION_SCRIPT="$REPO_ROOT/packaging/wsi-layer.version"
 
 [[ -f "$VERSION_SCRIPT" ]] || { echo "Missing version script: $VERSION_SCRIPT" >&2; exit 1; }
 
-STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-drm-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
+STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-drm-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
 if stamp_matches "gamescope" "$STAMP_VAL"; then
     echo "[gamescope] up-to-date ($GAMESCOPE_REF)"
     exit 0
@@ -23,18 +23,36 @@ fi
 echo "[gamescope] checking out $GAMESCOPE_REF..."
 ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
 
-# Upstream gamescope 3.17.0 src/drm_include.h includes <drm_mode.h> unconditionally
-# while src/hdmi.h guards <drm_mode.h> behind `#if HAVE_DRM`, causing struct
-# redefinition errors when building with -Ddrm_backend=disabled. Ensure hdmi.h
-# uses the staged <drm_mode.h> header consistently.
-python3 - "$GS_SRC/src/hdmi.h" <<'PY'
+# Upstream gamescope 3.17.0 has two header-guard bugs when building with
+# -Ddrm_backend=disabled (HAVE_DRM=0):
+# 1) src/drm_include.h includes <drm_mode.h> unconditionally while src/hdmi.h
+#    guards <drm_mode.h> behind `#if HAVE_DRM`, causing struct redefinitions.
+# 2) src/wlserver.cpp guards `#include <wlr/backend/libinput.h>` behind
+#    `#if HAVE_DRM`, even though wlserver_touch_associate_connector() calls
+#    wlr_libinput_get_device_handle / libinput_device_* / udev_device_*
+#    unconditionally (and libinput_dep + udev_dep are linked unconditionally).
+python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" <<'PY'
 import sys
-path = sys.argv[1]
-text = open(path, "r", encoding="utf-8").read()
-updated = text.replace("#if HAVE_DRM\n#include <drm_mode.h>", "#if 1\n#include <drm_mode.h>", 1)
-if updated != text:
-    open(path, "w", encoding="utf-8").write(updated)
+
+hdmi_path, wlserver_path = sys.argv[1], sys.argv[2]
+
+hdmi_text = open(hdmi_path, "r", encoding="utf-8").read()
+hdmi_old = "#if HAVE_DRM\n#include <drm_mode.h>"
+hdmi_new = "#if 1\n#include <drm_mode.h>"
+if hdmi_old in hdmi_text:
+    open(hdmi_path, "w", encoding="utf-8").write(hdmi_text.replace(hdmi_old, hdmi_new, 1))
     print("[gamescope] applied hdmi.h <drm_mode.h> header guard for drm_backend=disabled")
+elif hdmi_new not in hdmi_text:
+    raise SystemExit(f"unexpected hdmi.h include guard layout in {hdmi_path}")
+
+wls_text = open(wlserver_path, "r", encoding="utf-8").read()
+wls_old = "#if HAVE_DRM\n#include <wlr/backend/libinput.h>\n#endif"
+wls_new = "#include <wlr/backend/libinput.h>\n#include <libudev.h>"
+if wls_old in wls_text:
+    open(wlserver_path, "w", encoding="utf-8").write(wls_text.replace(wls_old, wls_new, 1))
+    print("[gamescope] un-gated wlserver.cpp <wlr/backend/libinput.h> and added <libudev.h>")
+elif wls_new not in wls_text:
+    raise SystemExit(f"unexpected wlserver.cpp libinput include guard layout in {wlserver_path}")
 PY
 
 (
