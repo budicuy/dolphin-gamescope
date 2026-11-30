@@ -236,6 +236,8 @@ jobs:
         with:
           tag_name: ${{ needs.meta.outputs.release_tag }}
           name: Dolphin Gamescope ${{ needs.meta.outputs.release_tag }}
+          prerelease: false
+          make_latest: 'true'
           body_path: dist/RELEASE_NOTES.md
           files: |
             dist/${{ needs.meta.outputs.tarball_name }}

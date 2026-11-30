@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.1.0] - 2026-12-01
 
-First beta release of Dolphin Gamescope (`x86_64_v3`), a portable 64-bit nested Gamescope micro-compositor bundle and Rust CLI wrapper tailored for DirectX 11 and DirectX 12 games running on Linux desktops (`glibc >= 2.35`).
+First public release of Dolphin Gamescope (`x86_64_v3`), a portable 64-bit nested Gamescope micro-compositor bundle and Rust CLI wrapper for DirectX 11 and DirectX 12 games running on Linux desktops (`glibc >= 2.35`).
 
 ### Upstream Components
 
@@ -37,3 +37,5 @@ First beta release of Dolphin Gamescope (`x86_64_v3`), a portable 64-bit nested 
 #### CI and Licensing
 - GitHub Actions CI (`ci.yml`) and release workflow (`release.yml`) on Ubuntu 22.04 with Clang 23.
 - MIT license for original wrapper, build, and packaging code alongside `THIRD_PARTY_NOTICES.md` and verbatim upstream license texts in `licenses/`.
+
+[0.1.0]: https://github.com/budicuy/dolphin-gamescope/releases/tag/v0.1.0
