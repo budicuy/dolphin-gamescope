@@ -14,7 +14,7 @@ VERSION_SCRIPT="$REPO_ROOT/packaging/wsi-layer.version"
 
 [[ -f "$VERSION_SCRIPT" ]] || { echo "Missing version script: $VERSION_SCRIPT" >&2; exit 1; }
 
-STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-drm-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
+STAMP_VAL="gamescope-${GAMESCOPE_REF}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-hdmi-wlserver-dmabuf-guard-$(sha256sum "$VERSION_SCRIPT" | awk '{print $1}')"
 if stamp_matches "gamescope" "$STAMP_VAL"; then
     echo "[gamescope] up-to-date ($GAMESCOPE_REF)"
     exit 0
@@ -23,18 +23,20 @@ fi
 echo "[gamescope] checking out $GAMESCOPE_REF..."
 ensure_git_checkout "$GAMESCOPE_REPO" "$GAMESCOPE_REF" "$GS_SRC"
 
-# Upstream gamescope 3.17.0 has two header-guard bugs when building with
-# -Ddrm_backend=disabled (HAVE_DRM=0):
+# Upstream gamescope 3.17.0 portability/header-guard fixes for Ubuntu 22.04
+# (Linux 5.15 UAPI headers) and -Ddrm_backend=disabled (HAVE_DRM=0):
 # 1) src/drm_include.h includes <drm_mode.h> unconditionally while src/hdmi.h
 #    guards <drm_mode.h> behind `#if HAVE_DRM`, causing struct redefinitions.
 # 2) src/wlserver.cpp guards `#include <wlr/backend/libinput.h>` behind
 #    `#if HAVE_DRM`, even though wlserver_touch_associate_connector() calls
 #    wlr_libinput_get_device_handle / libinput_device_* / udev_device_*
 #    unconditionally (and libinput_dep + udev_dep are linked unconditionally).
-python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" <<'PY'
+# 3) src/Timeline.cpp uses DMA_BUF_IOCTL_EXPORT_SYNC_FILE (Linux 6.0+ UAPI),
+#    absent from Ubuntu 22.04's 5.15 <linux/dma-buf.h>.
+python3 - "$GS_SRC/src/hdmi.h" "$GS_SRC/src/wlserver.cpp" "$GS_SRC/src/Timeline.cpp" <<'PY'
 import sys
 
-hdmi_path, wlserver_path = sys.argv[1], sys.argv[2]
+hdmi_path, wlserver_path, timeline_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
 hdmi_text = open(hdmi_path, "r", encoding="utf-8").read()
 hdmi_old = "#if HAVE_DRM\n#include <drm_mode.h>"
@@ -53,6 +55,24 @@ if wls_old in wls_text:
     print("[gamescope] un-gated wlserver.cpp <wlr/backend/libinput.h> and added <libudev.h>")
 elif wls_new not in wls_text:
     raise SystemExit(f"unexpected wlserver.cpp libinput include guard layout in {wlserver_path}")
+
+tl_text = open(timeline_path, "r", encoding="utf-8").read()
+tl_old = "#include <linux/dma-buf.h>"
+tl_new = """#include <linux/dma-buf.h>
+#ifndef DMA_BUF_IOCTL_EXPORT_SYNC_FILE
+struct dma_buf_export_sync_file {
+\t__u32 flags;
+\t__s32 fd;
+};
+#define DMA_BUF_IOCTL_EXPORT_SYNC_FILE _IOWR(DMA_BUF_BASE, 2, struct dma_buf_export_sync_file)
+#endif"""
+if "DMA_BUF_IOCTL_EXPORT_SYNC_FILE _IOWR" in tl_text:
+    pass
+elif tl_old in tl_text:
+    open(timeline_path, "w", encoding="utf-8").write(tl_text.replace(tl_old, tl_new, 1))
+    print("[gamescope] added Linux 6.0 dma-buf sync_file UAPI fallback in Timeline.cpp")
+else:
+    raise SystemExit(f"unexpected Timeline.cpp header layout in {timeline_path}")
 PY
 
 (
