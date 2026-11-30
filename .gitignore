@@ -1,0 +1,5 @@
+/target
+/build
+/dist
+*.tar.zst
+*.sha256
