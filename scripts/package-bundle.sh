@@ -42,6 +42,7 @@ done
 
 GS_USR="$ARG_STAGE_DIR/gamescope/usr"
 [[ -x "$GS_USR/bin/gamescope" ]] || { echo "Missing staged gamescope binary in $GS_USR/bin" >&2; exit 1; }
+[[ -x "$GS_USR/bin/gamescopereaper" ]] || { echo "Missing staged gamescopereaper binary in $GS_USR/bin" >&2; exit 1; }
 
 # Locate WSI layer .so in staged gamescope lib directories
 WSI_SO=""
@@ -153,6 +154,8 @@ EOF
 
 cp -a "$GS_USR/bin/gamescope" "$BUNDLE_DIR/files/bin/gamescope"
 chmod 755 "$BUNDLE_DIR/files/bin/gamescope"
+cp -a "$GS_USR/bin/gamescopereaper" "$BUNDLE_DIR/files/bin/gamescopereaper"
+chmod 755 "$BUNDLE_DIR/files/bin/gamescopereaper"
 cp -a "$WSI_SO" "$BUNDLE_DIR/files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"
 
 # Copy Gamescope runtime scripts (common/) while strictly stripping handheld displays/*.lua
@@ -174,6 +177,7 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
     RESOLVE_LD_PATH="$ARG_STAGE_DIR/deps/usr/lib:$GS_USR/lib:$GS_USR/lib/x86_64-linux-gnu:$GS_USR/lib64:${LD_LIBRARY_PATH:-}"
     for root_elf in \
         "$BUNDLE_DIR/files/bin/gamescope" \
+        "$BUNDLE_DIR/files/bin/gamescopereaper" \
         "$BUNDLE_DIR/files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"; do
         LD_LIBRARY_PATH="$RESOLVE_LD_PATH" ldd "$root_elf" 2>/dev/null \
             | awk '/=> \// {print $1, $3}' \
@@ -215,6 +219,7 @@ EOF
 # Set RUNPATH=$ORIGIN/../lib and run ELF audits unless --skip-elf-audit
 if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
     patchelf --set-rpath '$ORIGIN/../lib' "$BUNDLE_DIR/files/bin/gamescope"
+    patchelf --set-rpath '$ORIGIN/../lib' "$BUNDLE_DIR/files/bin/gamescopereaper"
     while IFS= read -r -d '' so_file; do
         if [[ -f "$so_file" && ! -L "$so_file" ]]; then
             patchelf --set-rpath '$ORIGIN' "$so_file"
@@ -225,6 +230,7 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
     if [[ "${DOLPHIN_GAMESCOPE_NO_STRIP:-0}" != "1" ]] && command -v strip >/dev/null 2>&1; then
         strip --strip-unneeded "$BUNDLE_DIR/dolphin-gamescope" 2>/dev/null || true
         strip --strip-unneeded "$BUNDLE_DIR/files/bin/gamescope" 2>/dev/null || true
+        strip --strip-unneeded "$BUNDLE_DIR/files/bin/gamescopereaper" 2>/dev/null || true
         find "$BUNDLE_DIR/files/lib" -maxdepth 1 -type f -name '*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
     fi
 
@@ -250,6 +256,7 @@ if [[ "$SKIP_ELF_AUDIT" -eq 0 ]]; then
     # Audit 3: C++ stdlib must be statically linked into gamescope and WSI layer (no libstdc++.so DT_NEEDED)
     for cpp_elf in \
         "$BUNDLE_DIR/files/bin/gamescope" \
+        "$BUNDLE_DIR/files/bin/gamescopereaper" \
         "$BUNDLE_DIR/files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"; do
         if readelf -d "$cpp_elf" 2>/dev/null | grep -q 'libstdc++\.so'; then
             echo "ERROR: $cpp_elf dynamically links libstdc++.so instead of static-libstdc++" >&2

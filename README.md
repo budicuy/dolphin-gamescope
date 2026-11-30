@@ -4,7 +4,7 @@ Portable 64-bit nested Gamescope micro-compositor bundle built for desktop Linux
 
 ## Overview
 
-- **Upstream Gamescope `3.17.0` with Official Meson Pruning:** Built cleanly from upstream sources without invasive C++ forks, disabling embedded DRM (`drm_backend=disabled`), OpenVR, PipeWire capture, AVIF screenshots, `libei` input emulation, Zenity popups, and test/benchmark targets, while stripping handheld display Lua profiles (`displays/*.lua`) during packaging.
+- **Upstream Gamescope `3.17.0` with Official Meson Pruning:** Built cleanly from upstream sources without invasive C++ forks, disabling OpenVR, PipeWire capture, AVIF screenshots, `libei` input emulation, Zenity popups, and test/benchmark targets (while keeping `drm_backend=enabled` for Vulkan DRM render FD / `wp_linux_drm_syncobj` explicit sync and running nested Wayland/SDL by default), plus stripping handheld display Lua profiles (`displays/*.lua`) during packaging.
 - **`x86-64-v3` & Clang-23 ThinLTO:** Compiled for 64-bit `x86-64-v3` with Clang 23 + `lld` ThinLTO against Ubuntu 22.04 (`glibc 2.35`), while keeping the `dolphin-gamescope` Rust wrapper on baseline `x86-64` so `dolphin-gamescope doctor` can report unsupported CPUs cleanly.
 - **Portable 64-bit Vulkan WSI Layer:** Bundles `libVkLayer_FROG_gamescope_wsi_x86_64.so` (with isolated symbol visibility so internal C++ symbols never leak) and injects `<bundle>/files/share/vulkan/implicit_layer.d` into `VK_ADD_LAYER_PATH` without requiring root installation to `/usr`.
 - **Rust DX11/DX12 Wrapper & Proton Hygiene:**
@@ -98,7 +98,7 @@ cargo clippy --all-targets -- -D warnings
 
 # Package portable directory, ELF audit, tarball, checksum, and latest.json
 ./scripts/package-bundle.sh
-./scripts/generate-release-manifest.sh --tarball dist/Dolphin-Gamescope-x86_64_v3-v0.1.0-20261201.tar.zst --tag v0.1.0
+./scripts/generate-release-manifest.sh --tarball dist/Dolphin-Gamescope-x86_64_v3-v0.1.1-20261201.tar.zst --tag v0.1.1
 
 # Install locally to ~/.local/share/dolphin-launcher/tools/Dolphin-Gamescope/current
 ./scripts/install-local.sh
@@ -108,4 +108,4 @@ cargo clippy --all-targets -- -D warnings
 
 Original Dolphin Gamescope source code (`src/`, `tests/`, `scripts/`, `packaging/`) is licensed under the **MIT License** ([`LICENSE`](LICENSE)).
 
-Bundled upstream components (Valve Gamescope under BSD-2-Clause / BSD-3-Clause, `wlroots`, `vkroots`, `libdisplay-info`, `wayland`, `libdrm`, `libxkbcommon`, `pixman`, `seatd`, `libxcb`, `LuaJIT`, `lcms2`, `SDL2`, and Khronos headers) remain under their respective open-source licenses. Full verbatim license texts (`licenses/`) and attributions are provided in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Bundled upstream components (Valve Gamescope under BSD-2-Clause / BSD-3-Clause, `wlroots`, `vkroots`, `libdisplay-info`, `libliftoff`, `wayland`, `libdrm`, `libxkbcommon`, `pixman`, `seatd`, `libxcb`, `LuaJIT`, `lcms2`, `SDL2`, and Khronos headers) remain under their respective open-source licenses. Full verbatim license texts (`licenses/`) and attributions are provided in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

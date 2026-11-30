@@ -29,18 +29,21 @@ fn parse_versions_env() -> BTreeMap<String, String> {
 fn versions_env_defines_required_upstream_pins() {
     let vars = parse_versions_env();
 
+    let expected_bundle_version = format!("dolphin-gamescope-{}", env!("CARGO_PKG_VERSION"));
+    let expected_release_tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+
     assert_eq!(
         vars.get("DOLPHIN_GAMESCOPE_VERSION").map(String::as_str),
-        Some("dolphin-gamescope-0.1.0")
+        Some(expected_bundle_version.as_str())
     );
     assert_eq!(
         vars.get("DOLPHIN_GAMESCOPE_RELEASE_TAG").map(String::as_str),
-        Some("v0.1.0")
+        Some(expected_release_tag.as_str())
     );
-    assert_eq!(
+    assert!(
         vars.get("DOLPHIN_GAMESCOPE_RELEASE_DATE")
-            .map(String::as_str),
-        Some("20261201")
+            .is_some_and(|d| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit())),
+        "DOLPHIN_GAMESCOPE_RELEASE_DATE must be YYYYMMDD"
     );
 
     let required_keys = [

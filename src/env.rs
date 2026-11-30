@@ -69,9 +69,9 @@ pub fn detect_gpu_vendor() -> GpuVendor {
     fallback
 }
 
-/// Prepends `bundle_layer_dir` to `VK_ADD_LAYER_PATH` without duplicating entries.
-pub fn merge_vk_layer_path(existing: Option<&str>, bundle_layer_dir: &Path) -> String {
-    let target = bundle_layer_dir.to_string_lossy();
+/// Prepends `entry` to a `:`-separated path variable without duplicating entries.
+pub fn prepend_colon_path(existing: Option<&str>, entry: &Path) -> String {
+    let target = entry.to_string_lossy();
     let mut parts: Vec<String> = vec![target.to_string()];
 
     if let Some(raw) = existing {
@@ -83,6 +83,11 @@ pub fn merge_vk_layer_path(existing: Option<&str>, bundle_layer_dir: &Path) -> S
     }
 
     parts.join(":")
+}
+
+/// Prepends `bundle_layer_dir` to `VK_ADD_LAYER_PATH` without duplicating entries.
+pub fn merge_vk_layer_path(existing: Option<&str>, bundle_layer_dir: &Path) -> String {
+    prepend_colon_path(existing, bundle_layer_dir)
 }
 
 fn is_steam_runtime_segment(seg: &str) -> bool {
@@ -163,6 +168,18 @@ pub fn build_environment_plan(
             plan.set_vars
                 .push(("ENABLE_HDR_WSI".to_string(), "1".to_string()));
         }
+    }
+
+    let bin_dir = bundle_root.join("files/bin");
+    if bin_dir.is_dir() {
+        let merged_path = prepend_colon_path(host_env.get("PATH").map(String::as_str), &bin_dir);
+        plan.set_vars.push(("PATH".to_string(), merged_path));
+    }
+
+    let x11_locale = Path::new("/usr/share/X11/locale");
+    if x11_locale.is_dir() && !has_non_empty_env(host_env, "XLOCALEDIR") {
+        plan.set_vars
+            .push(("XLOCALEDIR".to_string(), x11_locale.display().to_string()));
     }
 
     let scripts_dir = bundle_root.join("files/share/gamescope/scripts");
@@ -397,10 +414,13 @@ mod tests {
     #[test]
     fn script_path_and_wlr_xwayland_are_set_when_present_and_not_overridden() {
         let temp = tempfile::tempdir().unwrap();
+        let bin_dir = temp.path().join("files/bin");
         let scripts_dir = temp.path().join("files/share/gamescope/scripts");
+        fs::create_dir_all(&bin_dir).unwrap();
         fs::create_dir_all(&scripts_dir).unwrap();
 
-        let host_env = BTreeMap::new();
+        let mut host_env = BTreeMap::new();
+        host_env.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
         let plan = build_environment_plan(
             temp.path(),
             &LaunchConfig::default(),
@@ -409,6 +429,9 @@ mod tests {
             Some(Path::new("/usr/bin/Xwayland")),
         );
 
+        assert!(plan.set_vars.iter().any(|(k, v)| {
+            k == "PATH" && v == &format!("{}:/usr/bin:/bin", bin_dir.display())
+        }));
         assert!(plan.set_vars.iter().any(|(k, v)| {
             k == "GAMESCOPE_SCRIPT_PATH" && v == &scripts_dir.display().to_string()
         }));

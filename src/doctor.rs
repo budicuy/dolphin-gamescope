@@ -136,16 +136,18 @@ pub fn check_cpu_x86_64_v3(cpuinfo: &str) -> DoctorCheck {
 
 /// Checks that the portable bundle binaries, WSI layer, and relative manifest exist.
 pub fn verify_bundle_integrity(bundle_root: &Path) -> DoctorCheck {
-    let gs_bin = bundle_root.join("files/bin/gamescope");
-    if !gs_bin.is_file() {
-        return DoctorCheck {
-            id: "bundle:integrity".to_string(),
-            status: CheckStatus::Fail,
-            detail: format!("missing gamescope binary at {}", gs_bin.display()),
-            remediation: Some(
-                "Build or reinstall the complete Dolphin Gamescope release bundle.".to_string(),
-            ),
-        };
+    for bin_name in ["gamescope", "gamescopereaper"] {
+        let bin_path = bundle_root.join("files/bin").join(bin_name);
+        if !bin_path.is_file() {
+            return DoctorCheck {
+                id: "bundle:integrity".to_string(),
+                status: CheckStatus::Fail,
+                detail: format!("missing {bin_name} binary at {}", bin_path.display()),
+                remediation: Some(
+                    "Build or reinstall the complete Dolphin Gamescope release bundle.".to_string(),
+                ),
+            };
+        }
     }
 
     let wsi_so = bundle_root.join("files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so");
@@ -432,6 +434,18 @@ mod tests {
 
         let manifest_path =
             root.join("files/share/vulkan/implicit_layer.d/VkLayer_FROG_gamescope_wsi.x86_64.json");
+        fs::write(
+            &manifest_path,
+            r#"{"layer":{"library_path":"../../../lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            verify_bundle_integrity(root).status,
+            CheckStatus::Fail,
+            "missing gamescopereaper binary must fail integrity check"
+        );
+
+        fs::write(root.join("files/bin/gamescopereaper"), b"bin").unwrap();
         fs::write(
             &manifest_path,
             r#"{"layer":{"library_path":"/usr/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"}}"#,

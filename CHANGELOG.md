@@ -4,6 +4,15 @@ All notable changes to Dolphin Gamescope are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-01
+
+Runtime and graphics compatibility hotfix verified against real desktop Linux + Wayland + NVIDIA hardware.
+
+### Fixed
+- **Bundled `gamescopereaper` helper & `PATH` injection:** Included `gamescopereaper` in `files/bin/` (with `$ORIGIN/../lib` relocation and GLIBC/libstdc++ audits), verified its presence in `dolphin-gamescope doctor` (`bundle:integrity`), and prepended `files/bin` to `PATH` inside `dolphin-gamescope` so launching child commands after `--` never fails with `Failed to start process "gamescopereaper": No such file or directory`.
+- **DRM render FD & explicit sync (`-Ddrm_backend=enabled`):** Built Gamescope with DRM render support enabled while still explicitly selecting `--backend wayland` or `--backend sdl` in nested desktop launches, fixing missing `drmRenderFd()` / `wlr_drm` / `wp_linux_drm_syncobj` explicit sync and dropping four `HAVE_DRM=0` source workarounds.
+- **`libxkbcommon` X11 compose & keymap lookup:** Configured `libxkbcommon` with `-Dxkb-config-root=/usr/share/X11/xkb` and `-Dx-locale-root=/usr/share/X11/locale` (plus `XLOCALEDIR` fallback in `dolphin-gamescope`), eliminating runtime `couldn't find a Compose file` errors caused by CI staging prefix paths.
+
 ## [0.1.0] - 2026-12-01
 
 First public release of Dolphin Gamescope (`x86_64_v3`), a portable 64-bit nested Gamescope micro-compositor bundle and Rust CLI wrapper for DirectX 11 and DirectX 12 games running on Linux desktops (`glibc >= 2.35`).

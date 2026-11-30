@@ -22,10 +22,17 @@ fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
 
     fs::write(
         root.join("dolphin-gamescope.json"),
-        r#"{"schema_version":1,"name":"Dolphin Gamescope","version":"dolphin-gamescope-0.1.0","components":{"gamescope":"3.17.0"}}"#,
+        format!(
+            r#"{{"schema_version":1,"name":"Dolphin Gamescope","version":"dolphin-gamescope-{}","components":{{"gamescope":"3.17.0"}}}}"#,
+            env!("CARGO_PKG_VERSION")
+        ),
     )
     .unwrap();
-    fs::write(root.join("version"), "dolphin-gamescope-0.1.0\n").unwrap();
+    fs::write(
+        root.join("version"),
+        format!("dolphin-gamescope-{}\n", env!("CARGO_PKG_VERSION")),
+    )
+    .unwrap();
 
     write_mock_executable(
         &root.join("files/bin/gamescope"),
@@ -34,6 +41,7 @@ fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
             capture_file.display()
         ),
     );
+    write_mock_executable(&root.join("files/bin/gamescopereaper"), "#!/bin/sh\nexit 0\n");
     fs::create_dir_all(root.join("files/lib")).unwrap();
     fs::write(
         root.join("files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"),
@@ -57,7 +65,10 @@ fn cli_version_and_presets_exit_zero_with_expected_output() {
     let ver = Command::new(bin).arg("version").output().unwrap();
     assert!(ver.status.success(), "version should exit 0");
     let ver_stdout = String::from_utf8_lossy(&ver.stdout);
-    assert!(ver_stdout.contains("0.1.0"), "stdout: {ver_stdout}");
+    assert!(
+        ver_stdout.contains(env!("CARGO_PKG_VERSION")),
+        "stdout: {ver_stdout}"
+    );
 
     let presets = Command::new(bin).arg("presets").output().unwrap();
     assert!(presets.status.success(), "presets should exit 0");

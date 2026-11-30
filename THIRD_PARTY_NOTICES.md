@@ -13,6 +13,7 @@ Full verbatim license texts are included in the `licenses/` directory of both th
 | `wlroots` (Gamescope subproject) | Bundled in `3.17.0` | MIT | https://gitlab.freedesktop.org/wlroots/wlroots | `licenses/MIT.txt` |
 | `vkroots` (Gamescope subproject) | Bundled in `3.17.0` | Apache-2.0 OR MIT | https://github.com/Joshua-Ashton/vkroots | `licenses/APACHE-2.0-VULKAN.txt`, `licenses/MIT.txt` |
 | `libdisplay-info` (Gamescope subproject) | Bundled in `3.17.0` | MIT | https://gitlab.freedesktop.org/emersion/libdisplay-info | `licenses/MIT.txt` |
+| `libliftoff` (Gamescope subproject) | Bundled in `3.17.0` | MIT | https://gitlab.freedesktop.org/emersion/libliftoff | `licenses/MIT.txt` |
 | `SDL2` | Bundled / build dependency | Zlib | https://github.com/libsdl-org/SDL | `licenses/ZLIB-SDL2.txt` |
 | `LuaJIT` | Bundled / build dependency | MIT | https://github.com/LuaJIT/LuaJIT | `licenses/MIT.txt` |
 | `lcms2` (Little CMS) | Bundled / build dependency | MIT | https://github.com/mm2/Little-CMS | `licenses/MIT.txt` |

@@ -69,6 +69,10 @@ fn package_bundle_creates_portable_layout_strips_handheld_lua_and_writes_relativ
     let gs_usr = stage_dir.join("gamescope/usr");
     write_executable(&gs_usr.join("bin/gamescope"), b"#!/usr/bin/env bash\nexit 0\n");
     write_executable(
+        &gs_usr.join("bin/gamescopereaper"),
+        b"#!/usr/bin/env bash\nexit 0\n",
+    );
+    write_executable(
         &gs_usr.join("lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"),
         b"\x7fELFmock-wsi",
     );
@@ -104,13 +108,17 @@ fn package_bundle_creates_portable_layout_strips_handheld_lua_and_writes_relativ
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let bundle_dir = out_dir.join("dolphin-gamescope-0.1.0");
+    let pkg_ver = env!("CARGO_PKG_VERSION");
+    let bundle_name = format!("dolphin-gamescope-{pkg_ver}");
+    let release_tag = format!("v{pkg_ver}");
+    let bundle_dir = out_dir.join(&bundle_name);
     assert!(bundle_dir.join("dolphin-gamescope").is_file());
     assert!(bundle_dir.join("version").is_file());
     assert!(bundle_dir.join("LICENSE").is_file());
     assert!(bundle_dir.join("THIRD_PARTY_NOTICES.md").is_file());
     assert!(bundle_dir.join("licenses").is_dir());
     assert!(bundle_dir.join("files/bin/gamescope").is_file());
+    assert!(bundle_dir.join("files/bin/gamescopereaper").is_file());
     assert!(
         bundle_dir
             .join("files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so")
@@ -135,7 +143,7 @@ fn package_bundle_creates_portable_layout_strips_handheld_lua_and_writes_relativ
         .expect("read dolphin-gamescope.json");
     let meta: Value = serde_json::from_str(&meta_raw).expect("parse dolphin-gamescope.json");
     assert_eq!(meta["schema_version"], 1);
-    assert_eq!(meta["version"], "dolphin-gamescope-0.1.0");
+    assert_eq!(meta["version"], bundle_name);
 
     // Relative WSI layer JSON check matching upstream Gamescope environment gates
     let wsi_json_path =
@@ -156,7 +164,9 @@ fn package_bundle_creates_portable_layout_strips_handheld_lua_and_writes_relativ
     );
 
     // Tarball created
-    let tarball = out_dir.join("Dolphin-Gamescope-x86_64_v3-v0.1.0-20261201.tar.zst");
+    let tarball = out_dir.join(format!(
+        "Dolphin-Gamescope-x86_64_v3-{release_tag}-20261201.tar.zst"
+    ));
     assert!(tarball.is_file(), "expected tarball at {}", tarball.display());
 }
 
@@ -167,8 +177,9 @@ fn generate_release_manifest_writes_dolphin_proton_compatible_latest_json() {
     let out_dir = temp.path().join("release");
     fs::create_dir_all(&out_dir).expect("create out_dir");
 
-    let tarball_name = "Dolphin-Gamescope-x86_64_v3-v0.1.0-20261201.tar.zst";
-    let tarball = out_dir.join(tarball_name);
+    let release_tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let tarball_name = format!("Dolphin-Gamescope-x86_64_v3-{release_tag}-20261201.tar.zst");
+    let tarball = out_dir.join(&tarball_name);
     fs::write(&tarball, b"dummy-zstd-tarball-payload-for-manifest-test").expect("write tarball");
 
     let output = Command::new("bash")
@@ -176,7 +187,7 @@ fn generate_release_manifest_writes_dolphin_proton_compatible_latest_json() {
         .arg("--tarball")
         .arg(&tarball)
         .arg("--tag")
-        .arg("v0.1.0")
+        .arg(&release_tag)
         .arg("--repo")
         .arg("budicuy/dolphin-gamescope")
         .arg("--out-dir")
@@ -208,11 +219,11 @@ fn generate_release_manifest_writes_dolphin_proton_compatible_latest_json() {
 
     assert_eq!(latest["schema_version"], 1);
     assert_eq!(latest["min_glibc"], "2.35");
-    assert_eq!(latest["tag"], "v0.1.0");
+    assert_eq!(latest["tag"], release_tag);
     assert_eq!(latest["asset_name"], tarball_name);
     assert_eq!(
         latest["download_url"],
-        format!("https://github.com/budicuy/dolphin-gamescope/releases/download/v0.1.0/{tarball_name}")
+        format!("https://github.com/budicuy/dolphin-gamescope/releases/download/{release_tag}/{tarball_name}")
     );
     assert_eq!(latest["sha256"], sha_expected);
     assert!(

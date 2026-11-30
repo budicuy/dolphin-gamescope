@@ -170,6 +170,8 @@ jobs:
             build/stage/deps
             build/.stamps/deps
           key: deps-clang23-v3-u2204-${{ needs.meta.outputs.deps_cache_key }}-${{ hashFiles('scripts/build-wayland.sh', 'scripts/common.sh') }}
+          restore-keys: |
+            deps-clang23-v3-u2204-${{ needs.meta.outputs.deps_cache_key }}-
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -201,7 +203,9 @@ jobs:
           TMP_UNPACK="$(mktemp -d)"
           trap 'rm -rf "$TMP_UNPACK"' EXIT
           tar -I zstd -xf "dist/${{ needs.meta.outputs.tarball_name }}" -C "$TMP_UNPACK"
-          BUNDLE_BIN="$TMP_UNPACK/${{ needs.meta.outputs.bundle_version }}/dolphin-gamescope"
+          BUNDLE_ROOT="$TMP_UNPACK/${{ needs.meta.outputs.bundle_version }}"
+          BUNDLE_BIN="$BUNDLE_ROOT/dolphin-gamescope"
+          test -x "$BUNDLE_ROOT/files/bin/gamescopereaper"
           "$BUNDLE_BIN" version
           "$BUNDLE_BIN" presets
           "$BUNDLE_BIN" doctor --json | python3 -c "import json, sys; r = json.load(sys.stdin); print(r); assert any(c['id'] == 'bundle:integrity' and c['status'] == 'pass' for c in r['checks'])"

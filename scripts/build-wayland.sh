@@ -32,6 +32,9 @@ build_meson_dep() {
     local meson_opts=("$@")
 
     local stamp_key="${name}-${ref}-${DOLPHIN_MARCH}-${DOLPHIN_CC}-direct-prefix"
+    if [[ "$name" == "libxkbcommon" ]]; then
+        stamp_key="${stamp_key}-x11paths"
+    fi
     if stamp_matches "$name" "$stamp_key" "$DEP_STAMP_DIR"; then
         echo "[$name] up-to-date ($ref)"
         return 0
@@ -155,7 +158,9 @@ build_meson_dep "libxkbcommon" "$LIBXKBCOMMON_REPO" "$LIBXKBCOMMON_REF" \
     -Denable-wayland=false \
     -Denable-x11=false \
     -Denable-xkbregistry=false \
-    -Denable-bash-completion=false
+    -Denable-bash-completion=false \
+    -Dxkb-config-root=/usr/share/X11/xkb \
+    -Dx-locale-root=/usr/share/X11/locale
 
 # 7. pixman (>= 0.43.0)
 build_meson_dep "pixman" "$PIXMAN_REPO" "$PIXMAN_REF" \
