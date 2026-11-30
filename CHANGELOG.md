@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Dolphin Gamescope are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-01
+
+First beta release of Dolphin Gamescope (`x86_64_v3`), a portable 64-bit nested Gamescope micro-compositor bundle and Rust CLI wrapper tailored for DirectX 11 and DirectX 12 games running on Linux desktops (`glibc >= 2.35`).
+
+### Upstream Components
+
+| Component | Version / Ref | Notes |
+| :--- | :--- | :--- |
+| Gamescope (`ValveSoftware/gamescope`) | `3.17.0` | Nested 64-bit build, Meson feature pruning, no C++ fork patches |
+| `wayland` / `wayland-protocols` | `1.25.0` / `1.47` | Bundled internal compositor server libraries |
+| Khronos `Vulkan-Headers` | `v1.4.369` | Build-time WSI layer headers |
+| `libdrm` / `libxkbcommon` / `pixman` | `2.4.134` / `1.9.2` / `0.46.4` | Pinned compositor build dependencies |
+| `seatd` / `libxcb` | `0.9.3` / `1.17.0` | Static `libseat` and `xcb-xfixes >= 1.15` support for `wlroots 0.20` |
+| Toolchain | Clang 23 + `lld` ThinLTO | `-march=x86-64-v3 -mtune=generic -Wl,-O2`, compiled on Ubuntu 22.04 |
+
+### Added
+
+#### Build Pruning and Portable Bundling
+- Trimmed Gamescope build via official Meson options (`-Ddrm_backend=disabled`, `-Denable_openvr_support=false`, `-Dpipewire=disabled`, `-Davif_screenshots=disabled`, `-Dinput_emulation=disabled`, `-Denable_zenity=false`, `-Denable_tests=false`, `-Dbenchmark=disabled`, `-Drt_cap=disabled`) while preserving zero-conflict upstream upgrades through `versions.env`.
+- Portable 64-bit Vulkan WSI layer (`libVkLayer_FROG_gamescope_wsi_x86_64.so`) linked with `-static-libstdc++`, `--exclude-libs,ALL`, and a linker version script (`packaging/wsi-layer.version`) restricting dynamic exports to Vulkan layer entry points, paired with a relative `VK_ADD_LAYER_PATH` JSON manifest.
+- Automated removal of handheld display Lua scripts (`displays/*.lua`) during packaging, `RUNPATH=$ORIGIN/../lib` relocation via `patchelf`, `glibc <= 2.35` symbol audits, and host-library allowlist verification.
+- Release packaging producing `Dolphin-Gamescope-x86_64_v3-v0.1.0-20261201.tar.zst`, `.sha256` checksums, and `latest.json` (`schema_version: 1`).
+
+#### Rust CLI Wrapper and Diagnostics
+- Baseline `x86-64` Rust CLI wrapper (`dolphin-gamescope`) supporting `doctor [--json]`, `version`, `presets`, and full `--` command execution.
+- Built-in DX11/DX12 scaling presets (`native`, `fsr-quality`, `fsr-balanced`, `fsr-performance`, `nis-quality`, `nis-balanced`) with even-aligned dimension calculation and safe degradation when monitor resolution auto-detection is unavailable or ambiguous.
+- Full raw Gamescope flag passthrough preserving Gamescope's native windowed behavior unless `--preset` or explicit fullscreen/borderless flags are passed.
+- Proton and GPU environment alignment: deduplicated `VK_ADD_LAYER_PATH` injection, `LD_LIBRARY_PATH` `steam-runtime` cleanup preserving `LD_PRELOAD`, automatic `PROTON_ENABLE_WAYLAND` clearing inside nested XWayland unless `--expose-wayland` is set, `DXVK_HDR` / `ENABLE_HDR_WSI` alignment, `WLR_XWAYLAND` / `GAMESCOPE_SCRIPT_PATH` injection, and `SIGINT`/`SIGTERM` process-group forwarding.
+- `dolphin-gamescope doctor` checking `x86-64-v3` CPU ISA support, `glibc >= 2.35`, `Xwayland`, host Vulkan loader and ICD entries, active Wayland/X11 session, and bundle WSI integrity.
+
+#### CI and Licensing
+- GitHub Actions CI (`ci.yml`) and release workflow (`release.yml`) on Ubuntu 22.04 with Clang 23.
+- MIT license for original wrapper, build, and packaging code alongside `THIRD_PARTY_NOTICES.md` and verbatim upstream license texts in `licenses/`.

@@ -1,0 +1,240 @@
+name: Release Dolphin Gamescope
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (optional; defaults to DOLPHIN_GAMESCOPE_RELEASE_TAG from versions.env)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    name: Validate & Resolve Metadata
+    runs-on: ubuntu-22.04
+    outputs:
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      bundle_version: ${{ steps.resolve.outputs.bundle_version }}
+      tarball_name: ${{ steps.resolve.outputs.tarball_name }}
+      gamescope_ref: ${{ steps.resolve.outputs.gamescope_ref }}
+      deps_cache_key: ${{ steps.resolve.outputs.deps_cache_key }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate release tag against versions.env
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/common.sh
+          EXPECTED_TAG="${DOLPHIN_GAMESCOPE_RELEASE_TAG}"
+
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            INPUT_TAG="${{ inputs.tag_name }}"
+            if [[ -n "$INPUT_TAG" ]]; then
+              RELEASE_TAG="$INPUT_TAG"
+            else
+              RELEASE_TAG="$EXPECTED_TAG"
+            fi
+          fi
+
+          if [[ "$RELEASE_TAG" != "$EXPECTED_TAG" ]]; then
+            echo "ERROR: release tag '$RELEASE_TAG' does not match versions.env expected tag '$EXPECTED_TAG'" >&2
+            exit 1
+          fi
+
+          DEPS_KEY="${WAYLAND_REF}-${WAYLAND_PROTOCOLS_REF}-${VULKAN_HEADERS_REF}-${LIBDRM_REF}-${LIBXKBCOMMON_REF}-${PIXMAN_REF}-${SEATD_REF}-${LIBXCB_REF}"
+          {
+            echo "release_tag=$RELEASE_TAG"
+            echo "bundle_version=$DOLPHIN_GAMESCOPE_VERSION"
+            echo "tarball_name=$DOLPHIN_GAMESCOPE_TARBALL_NAME"
+            echo "gamescope_ref=$GAMESCOPE_REF"
+            echo "deps_cache_key=$DEPS_KEY"
+          } >> "$GITHUB_OUTPUT"
+
+  build-and-release:
+    name: Build Clang-23 ThinLTO x86-64-v3 & Publish (Ubuntu 22.04 / glibc 2.35)
+    needs: meta
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ubuntu 22.04 + Clang-23 & Gamescope build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            gnupg \
+            ccache \
+            xz-utils \
+            zstd \
+            patchelf \
+            binutils \
+            cmake \
+            pkg-config \
+            ninja-build \
+            python3 \
+            python3-pip \
+            python3-setuptools \
+            autoconf \
+            automake \
+            libtool \
+            xutils-dev \
+            flex \
+            bison \
+            glslang-tools \
+            g++ \
+            libstdc++-11-dev \
+            libvulkan-dev \
+            libudev-dev \
+            libinput-dev \
+            libdecor-0-dev \
+            libluajit-5.1-dev \
+            liblcms2-dev \
+            libsdl2-dev \
+            libpciaccess-dev \
+            libxml2-dev \
+            libffi-dev \
+            libexpat1-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxcb1-dev \
+            libxcb-composite0-dev \
+            libxcb-ewmh-dev \
+            libxcb-icccm4-dev \
+            libxcb-render0-dev \
+            libxcb-res0-dev \
+            libxcb-errors-dev \
+            libxdamage-dev \
+            libxcomposite-dev \
+            libxcursor-dev \
+            libxrender-dev \
+            libxext-dev \
+            libxfixes-dev \
+            libxxf86vm-dev \
+            libxtst-dev \
+            libxres-dev \
+            libxmu-dev \
+            libxi-dev \
+            xkb-data \
+            hwdata \
+            xwayland
+
+          python3 -m pip install --no-cache-dir --upgrade "meson>=1.4,<2.0"
+
+          curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-23 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-23 \
+            lld-23 \
+            llvm-23
+          sudo ln -sf /usr/bin/clang-23 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/clang++-23 /usr/local/bin/clang++
+          sudo ln -sf /usr/bin/ld.lld-23 /usr/local/bin/ld.lld
+          sudo ln -sf /usr/bin/llvm-ar-23 /usr/local/bin/llvm-ar
+          sudo ln -sf /usr/bin/llvm-ranlib-23 /usr/local/bin/llvm-ranlib
+          sudo ln -sf /usr/bin/llvm-strip-23 /usr/local/bin/llvm-strip
+          clang --version
+          meson --version
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache staged Meson dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/stage/deps
+            build/.stamps
+          key: deps-clang23-v3-u2204-${{ needs.meta.outputs.deps_cache_key }}-${{ hashFiles('scripts/build-wayland.sh', 'scripts/common.sh') }}
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-gamescope-clang23-v3-u2204-${{ needs.meta.outputs.gamescope_ref }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-gamescope-clang23-v3-u2204-${{ needs.meta.outputs.gamescope_ref }}-
+            ccache-gamescope-clang23-v3-u2204-
+
+      - name: Run Rust unit, integration, and clippy checks
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Build Dolphin Gamescope bundle components
+        env:
+          CCACHE_MAXSIZE: 4G
+        run: |
+          ./scripts/build.sh
+          ccache -s || true
+
+      - name: Package portable bundle & run ELF glibc/WSI audits
+        run: ./scripts/package-bundle.sh
+
+      - name: Smoke-test extracted release bundle
+        run: |
+          set -euo pipefail
+          TMP_UNPACK="$(mktemp -d)"
+          trap 'rm -rf "$TMP_UNPACK"' EXIT
+          tar -I zstd -xf "dist/${{ needs.meta.outputs.tarball_name }}" -C "$TMP_UNPACK"
+          BUNDLE_BIN="$TMP_UNPACK/${{ needs.meta.outputs.bundle_version }}/dolphin-gamescope"
+          "$BUNDLE_BIN" version
+          "$BUNDLE_BIN" presets
+          "$BUNDLE_BIN" doctor --json | python3 -c "import json, sys; r = json.load(sys.stdin); print(r); assert any(c['id'] == 'bundle:integrity' and c['status'] == 'pass' for c in r['checks'])"
+
+      - name: Generate release manifest and SHA-256 checksum
+        run: |
+          ./scripts/generate-release-manifest.sh \
+            --tarball "dist/${{ needs.meta.outputs.tarball_name }}" \
+            --tag "${{ needs.meta.outputs.release_tag }}" \
+            --repo "${{ github.repository }}" \
+            --out-dir dist
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - CHANGELOG.md "${{ needs.meta.outputs.release_tag }}" dist/RELEASE_NOTES.md <<'PY'
+          import re, sys
+          changelog_path, tag, out_path = sys.argv[1:4]
+          ver = tag.lstrip("v")
+          text = open(changelog_path, "r", encoding="utf-8").read()
+          pattern = re.compile(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", re.M | re.S)
+          m = pattern.search(text)
+          body = m.group(1).strip() if m else f"Dolphin Gamescope {tag} release."
+          with open(out_path, "w", encoding="utf-8") as f:
+              f.write(body + "\n")
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.release_tag }}
+          name: Dolphin Gamescope ${{ needs.meta.outputs.release_tag }}
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            dist/${{ needs.meta.outputs.tarball_name }}
+            dist/${{ needs.meta.outputs.tarball_name }}.sha256
+            dist/latest.json
