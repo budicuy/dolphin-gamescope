@@ -1,0 +1,152 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+
+fn write_mock_executable(path: &Path, body: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, body).unwrap();
+    let mut perms = fs::metadata(path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms).unwrap();
+}
+
+fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+
+    let real_bin = Path::new(env!("CARGO_BIN_EXE_dolphin-gamescope"));
+    fs::copy(real_bin, root.join("dolphin-gamescope")).unwrap();
+
+    fs::write(
+        root.join("dolphin-gamescope.json"),
+        r#"{"schema_version":1,"name":"Dolphin Gamescope","version":"dolphin-gamescope-0.1.0","components":{"gamescope":"3.17.0"}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("version"), "dolphin-gamescope-0.1.0\n").unwrap();
+
+    write_mock_executable(
+        &root.join("files/bin/gamescope"),
+        &format!(
+            "#!/bin/sh\nprintf 'VK=%s\\nARGS=%s\\n' \"$VK_ADD_LAYER_PATH\" \"$*\" > \"{}\"\n",
+            capture_file.display()
+        ),
+    );
+    fs::create_dir_all(root.join("files/lib")).unwrap();
+    fs::write(
+        root.join("files/lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"),
+        b"mock",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("files/share/vulkan/implicit_layer.d")).unwrap();
+    fs::write(
+        root.join("files/share/vulkan/implicit_layer.d/VkLayer_FROG_gamescope_wsi.x86_64.json"),
+        r#"{"layer":{"library_path":"../../../lib/libVkLayer_FROG_gamescope_wsi_x86_64.so"}}"#,
+    )
+    .unwrap();
+
+    temp
+}
+
+#[test]
+fn cli_version_and_presets_exit_zero_with_expected_output() {
+    let bin = env!("CARGO_BIN_EXE_dolphin-gamescope");
+
+    let ver = Command::new(bin).arg("version").output().unwrap();
+    assert!(ver.status.success(), "version should exit 0");
+    let ver_stdout = String::from_utf8_lossy(&ver.stdout);
+    assert!(ver_stdout.contains("0.1.0"), "stdout: {ver_stdout}");
+
+    let presets = Command::new(bin).arg("presets").output().unwrap();
+    assert!(presets.status.success(), "presets should exit 0");
+    let presets_stdout = String::from_utf8_lossy(&presets.stdout);
+    for expected in [
+        "native",
+        "fsr-quality",
+        "fsr-balanced",
+        "fsr-performance",
+        "nis-quality",
+        "nis-balanced",
+    ] {
+        assert!(presets_stdout.contains(expected), "missing {expected}");
+    }
+}
+
+#[test]
+fn cli_doctor_json_outputs_valid_json_with_expected_check_ids() {
+    let out_temp = tempfile::tempdir().unwrap();
+    let capture = out_temp.path().join("capture.txt");
+    let bundle = create_valid_mock_bundle(&capture);
+
+    let out = Command::new(bundle.path().join("dolphin-gamescope"))
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout).expect("doctor --json must emit valid JSON");
+    let checks = parsed["checks"].as_array().expect("checks array");
+    let ids: Vec<&str> = checks.iter().filter_map(|c| c["id"].as_str()).collect();
+    for expected_id in [
+        "cpu:x86-64-v3",
+        "host:glibc",
+        "host:xwayland",
+        "host:vulkan",
+        "host:session",
+        "bundle:integrity",
+    ] {
+        assert!(ids.contains(&expected_id), "missing {expected_id} in {ids:?}");
+    }
+}
+
+#[test]
+fn cli_end_to_end_preset_and_passthrough_against_mock_gamescope() {
+    let out_temp = tempfile::tempdir().unwrap();
+    let capture = out_temp.path().join("capture.txt");
+    let bundle = create_valid_mock_bundle(&capture);
+    let exe = bundle.path().join("dolphin-gamescope");
+
+    // 1. Preset launch with explicit --output
+    let st_preset = Command::new(&exe)
+        .args([
+            "--preset",
+            "fsr-balanced",
+            "--output",
+            "1920x1080",
+            "--",
+            "proton",
+            "run",
+            "Game.exe",
+        ])
+        .status()
+        .unwrap();
+    assert!(st_preset.success());
+    let rec1 = fs::read_to_string(&capture).unwrap();
+    assert!(rec1.contains("implicit_layer.d"), "rec1: {rec1}");
+    assert!(rec1.contains("-W 1920 -H 1080 -w 1280 -h 720 -F fsr -f"), "rec1: {rec1}");
+    assert!(rec1.contains("-- proton run Game.exe"), "rec1: {rec1}");
+
+    // 2. Raw passthrough without --preset must NOT force -f
+    let st_raw = Command::new(&exe)
+        .args(["-w", "1280", "-h", "720", "--", "wine", "game.exe"])
+        .status()
+        .unwrap();
+    assert!(st_raw.success());
+    let rec2 = fs::read_to_string(&capture).unwrap();
+    assert!(rec2.contains("-w 1280 -h 720"), "rec2: {rec2}");
+    assert!(!rec2.contains(" -f "), "raw passthrough must not force -f: {rec2}");
+
+    // 3. Scaling preset without --output degrades gracefully when DRM env/monitors absent/ambiguous
+    let st_degrade = Command::new(&exe)
+        .env_remove("DOLPHIN_GAMESCOPE_OUTPUT")
+        .args(["--preset", "fsr-quality", "--", "game.exe"])
+        .output()
+        .unwrap();
+    assert!(
+        st_degrade.status.success(),
+        "degraded preset launch must still succeed"
+    );
+}
