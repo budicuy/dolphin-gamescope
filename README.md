@@ -10,7 +10,7 @@ Portable 64-bit nested Gamescope micro-compositor bundle built for desktop Linux
 - **Rust DX11/DX12 Wrapper & Proton Hygiene:**
   - Built-in scaling presets (`native`, `fsr-quality`, `fsr-balanced`, `fsr-performance`, `nis-quality`, `nis-balanced`) with even-aligned render resolution math and automatic monitor detection fallback.
   - Full raw Gamescope passthrough (`--`) where explicit flags always take precedence and raw invocations never force fullscreen or cursor grab.
-  - Unsets `PROTON_ENABLE_WAYLAND` inside nested XWayland sessions unless `--expose-wayland` is requested, aligns `DXVK_HDR` and `ENABLE_HDR_WSI` when HDR is enabled, strips leaked `steam-runtime` segments from `LD_LIBRARY_PATH` while keeping `LD_PRELOAD`, sets `WLR_XWAYLAND` and `GAMESCOPE_SCRIPT_PATH`, and forwards `SIGINT`/`SIGTERM` cleanly to the child process group.
+  - Unsets `PROTON_ENABLE_WAYLAND` inside nested XWayland sessions unless `--expose-wayland` is requested, automatically applies `gamescope_drm_debug_disable_explicit_sync=true` on NVIDIA GPUs (unless overridden) to prevent driver syncobj crashes, aligns `DXVK_HDR` and `ENABLE_HDR_WSI` when HDR is enabled, strips leaked `steam-runtime` segments from `LD_LIBRARY_PATH` while keeping `LD_PRELOAD`, sets `WLR_XWAYLAND` and `GAMESCOPE_SCRIPT_PATH`, and forwards `SIGINT`/`SIGTERM` cleanly to the child process group.
 - **Cross-Distro Dependency Isolation:** Version-sensitive compositor libraries (`wayland-server`, `libxkbcommon`, `libxcb-xfixes`, `pixman`, `SDL2`, `LuaJIT`, `lcms2`, `libseat`) are statically linked or bundled under `files/lib/` (`RUNPATH=$ORIGIN/../lib`), while core system libraries and `Xwayland` use the host.
 
 ## System Requirements
@@ -98,7 +98,7 @@ cargo clippy --all-targets -- -D warnings
 
 # Package portable directory, ELF audit, tarball, checksum, and latest.json
 ./scripts/package-bundle.sh
-./scripts/generate-release-manifest.sh --tarball dist/Dolphin-Gamescope-x86_64_v3-v0.1.2-20261201.tar.zst --tag v0.1.2
+./scripts/generate-release-manifest.sh --tarball dist/Dolphin-Gamescope-x86_64_v3-v0.1.3-20261201.tar.zst --tag v0.1.3
 
 # Install locally to ~/.local/share/dolphin-launcher/tools/Dolphin-Gamescope/current
 ./scripts/install-local.sh

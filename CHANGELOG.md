@@ -4,6 +4,13 @@ All notable changes to Dolphin Gamescope are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-01
+
+NVIDIA explicit-sync crash fix verified directly with Honkai: Star Rail + DXVK under Dolphin Proton.
+
+### Fixed
+- **Automatic NVIDIA explicit-sync guard (`gamescope_drm_debug_disable_explicit_sync=true`):** When `GpuVendor::Nvidia` is detected on the host and `gamescope_drm_debug_disable_explicit_sync` is unset, `dolphin-gamescope` now exports `gamescope_drm_debug_disable_explicit_sync=true`. This prevents `SyncobjFdToHandle` / `vkImportSemaphoreFdKHR` failures and preemptive-upscale segfaults on NVIDIA proprietary drivers (while keeping explicit sync active on AMD/Intel and allowing explicit user override).
+
 ## [0.1.2] - 2026-12-01
 
 Portable Vulkan WSI layer activation fix verified against live Vulkan Loader trace diagnostics.

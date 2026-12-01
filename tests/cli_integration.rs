@@ -1,7 +1,15 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
+use std::sync::Mutex;
+
+static IO_SPAWN_MUTEX: Mutex<()> = Mutex::new(());
+
+fn run_cmd(cmd: &mut Command) -> Output {
+    let _guard = IO_SPAWN_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    cmd.output().unwrap()
+}
 
 fn write_mock_executable(path: &Path, body: &str) {
     if let Some(parent) = path.parent() {
@@ -14,6 +22,7 @@ fn write_mock_executable(path: &Path, body: &str) {
 }
 
 fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
+    let _guard = IO_SPAWN_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
 
@@ -62,7 +71,7 @@ fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
 fn cli_version_and_presets_exit_zero_with_expected_output() {
     let bin = env!("CARGO_BIN_EXE_dolphin-gamescope");
 
-    let ver = Command::new(bin).arg("version").output().unwrap();
+    let ver = run_cmd(Command::new(bin).arg("version"));
     assert!(ver.status.success(), "version should exit 0");
     let ver_stdout = String::from_utf8_lossy(&ver.stdout);
     assert!(
@@ -70,7 +79,7 @@ fn cli_version_and_presets_exit_zero_with_expected_output() {
         "stdout: {ver_stdout}"
     );
 
-    let presets = Command::new(bin).arg("presets").output().unwrap();
+    let presets = run_cmd(Command::new(bin).arg("presets"));
     assert!(presets.status.success(), "presets should exit 0");
     let presets_stdout = String::from_utf8_lossy(&presets.stdout);
     for expected in [
@@ -91,10 +100,7 @@ fn cli_doctor_json_outputs_valid_json_with_expected_check_ids() {
     let capture = out_temp.path().join("capture.txt");
     let bundle = create_valid_mock_bundle(&capture);
 
-    let out = Command::new(bundle.path().join("dolphin-gamescope"))
-        .args(["doctor", "--json"])
-        .output()
-        .unwrap();
+    let out = run_cmd(Command::new(bundle.path().join("dolphin-gamescope")).args(["doctor", "--json"]));
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let parsed: serde_json::Value =
@@ -121,20 +127,17 @@ fn cli_end_to_end_preset_and_passthrough_against_mock_gamescope() {
     let exe = bundle.path().join("dolphin-gamescope");
 
     // 1. Preset launch with explicit --output
-    let st_preset = Command::new(&exe)
-        .args([
-            "--preset",
-            "fsr-balanced",
-            "--output",
-            "1920x1080",
-            "--",
-            "proton",
-            "run",
-            "Game.exe",
-        ])
-        .status()
-        .unwrap();
-    assert!(st_preset.success());
+    let st_preset = run_cmd(Command::new(&exe).args([
+        "--preset",
+        "fsr-balanced",
+        "--output",
+        "1920x1080",
+        "--",
+        "proton",
+        "run",
+        "Game.exe",
+    ]));
+    assert!(st_preset.status.success());
     let rec1 = fs::read_to_string(&capture).unwrap();
     assert!(
         rec1.lines()
@@ -150,43 +153,40 @@ fn cli_end_to_end_preset_and_passthrough_against_mock_gamescope() {
     assert!(rec1.contains("-- proton run Game.exe"), "rec1: {rec1}");
 
     // 2. Raw passthrough without --preset must NOT force -f
-    let st_raw = Command::new(&exe)
-        .args(["-w", "1280", "-h", "720", "--", "wine", "game.exe"])
-        .status()
-        .unwrap();
-    assert!(st_raw.success());
+    let st_raw = run_cmd(Command::new(&exe).args(["-w", "1280", "-h", "720", "--", "wine", "game.exe"]));
+    assert!(st_raw.status.success());
     let rec2 = fs::read_to_string(&capture).unwrap();
     assert!(rec2.contains("-w 1280 -h 720"), "rec2: {rec2}");
     assert!(!rec2.contains(" -f "), "raw passthrough must not force -f: {rec2}");
 
     // 3. Scaling preset without --output degrades gracefully when DRM env/monitors absent/ambiguous
-    let st_degrade = Command::new(&exe)
-        .env_remove("DOLPHIN_GAMESCOPE_OUTPUT")
-        .args(["--preset", "fsr-quality", "--", "game.exe"])
-        .output()
-        .unwrap();
+    let st_degrade = run_cmd(
+        Command::new(&exe)
+            .env_remove("DOLPHIN_GAMESCOPE_OUTPUT")
+            .args(["--preset", "fsr-quality", "--", "game.exe"]),
+    );
     assert!(
         st_degrade.status.success(),
         "degraded preset launch must still succeed"
     );
 
     // 4. PROTON_ENABLE_WAYLAND=1 is cleared by default and preserved only with --expose-wayland
-    let st_clear_pw = Command::new(&exe)
-        .env("PROTON_ENABLE_WAYLAND", "1")
-        .args(["--", "game.exe"])
-        .output()
-        .unwrap();
+    let st_clear_pw = run_cmd(
+        Command::new(&exe)
+            .env("PROTON_ENABLE_WAYLAND", "1")
+            .args(["--", "game.exe"]),
+    );
     assert!(st_clear_pw.status.success());
     let rec_clear = fs::read_to_string(&capture).unwrap();
     assert!(rec_clear.contains("PW=\n"), "expected PROTON_ENABLE_WAYLAND cleared: {rec_clear}");
     assert!(String::from_utf8_lossy(&st_clear_pw.stderr).contains("PROTON_ENABLE_WAYLAND"));
 
-    let st_keep_pw = Command::new(&exe)
-        .env("PROTON_ENABLE_WAYLAND", "1")
-        .args(["--expose-wayland", "--", "game.exe"])
-        .status()
-        .unwrap();
-    assert!(st_keep_pw.success());
+    let st_keep_pw = run_cmd(
+        Command::new(&exe)
+            .env("PROTON_ENABLE_WAYLAND", "1")
+            .args(["--expose-wayland", "--", "game.exe"]),
+    );
+    assert!(st_keep_pw.status.success());
     let rec_keep = fs::read_to_string(&capture).unwrap();
     assert!(rec_keep.contains("PW=1\n"), "expected PROTON_ENABLE_WAYLAND preserved: {rec_keep}");
 }

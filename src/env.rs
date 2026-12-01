@@ -119,7 +119,7 @@ pub fn build_environment_plan(
     bundle_root: &Path,
     cfg: &LaunchConfig,
     host_env: &BTreeMap<String, String>,
-    _gpu_vendor: GpuVendor,
+    gpu_vendor: GpuVendor,
     xwayland_bin: Option<&Path>,
 ) -> EnvironmentPlan {
     let mut plan = EnvironmentPlan::default();
@@ -196,6 +196,19 @@ pub fn build_environment_plan(
     {
         plan.set_vars
             .push(("WLR_XWAYLAND".to_string(), xw.display().to_string()));
+    }
+
+    if gpu_vendor == GpuVendor::Nvidia
+        && !has_non_empty_env(host_env, "gamescope_drm_debug_disable_explicit_sync")
+    {
+        plan.set_vars.push((
+            "gamescope_drm_debug_disable_explicit_sync".to_string(),
+            "true".to_string(),
+        ));
+        plan.notes.push(
+            "info: enabled gamescope_drm_debug_disable_explicit_sync=true for NVIDIA explicit-sync compatibility"
+                .to_string(),
+        );
     }
 
     plan.chosen_backend = host_env
@@ -308,7 +321,12 @@ mod tests {
                 .iter()
                 .any(|k| k == "PROTON_ENABLE_WAYLAND")
         );
-        assert_eq!(plan_default.notes.len(), 1);
+        assert!(
+            plan_default
+                .notes
+                .iter()
+                .any(|n| n.contains("PROTON_ENABLE_WAYLAND"))
+        );
 
         let cfg_expose = LaunchConfig {
             expose_wayland: true,
@@ -448,6 +466,54 @@ mod tests {
             plan.set_vars
                 .iter()
                 .any(|(k, v)| k == "WLR_XWAYLAND" && v == "/usr/bin/Xwayland")
+        );
+    }
+
+    #[test]
+    fn nvidia_disables_explicit_sync_unless_overridden() {
+        let empty = BTreeMap::new();
+        let plan_nv = build_environment_plan(
+            Path::new("/bundle"),
+            &LaunchConfig::default(),
+            &empty,
+            GpuVendor::Nvidia,
+            None,
+        );
+        assert!(plan_nv.set_vars.iter().any(|(k, v)| {
+            k == "gamescope_drm_debug_disable_explicit_sync" && v == "true"
+        }));
+
+        let plan_amd = build_environment_plan(
+            Path::new("/bundle"),
+            &LaunchConfig::default(),
+            &empty,
+            GpuVendor::Amd,
+            None,
+        );
+        assert!(
+            !plan_amd
+                .set_vars
+                .iter()
+                .any(|(k, _)| k == "gamescope_drm_debug_disable_explicit_sync")
+        );
+
+        let mut override_env = BTreeMap::new();
+        override_env.insert(
+            "gamescope_drm_debug_disable_explicit_sync".to_string(),
+            "false".to_string(),
+        );
+        let plan_override = build_environment_plan(
+            Path::new("/bundle"),
+            &LaunchConfig::default(),
+            &override_env,
+            GpuVendor::Nvidia,
+            None,
+        );
+        assert!(
+            !plan_override
+                .set_vars
+                .iter()
+                .any(|(k, _)| k == "gamescope_drm_debug_disable_explicit_sync")
         );
     }
 }
