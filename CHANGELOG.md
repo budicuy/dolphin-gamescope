@@ -4,6 +4,13 @@ All notable changes to Dolphin Gamescope are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-01
+
+Portable Vulkan WSI layer activation fix verified against live Vulkan Loader trace diagnostics.
+
+### Fixed
+- **Automatic portable WSI layer injection (`VK_ADD_IMPLICIT_LAYER_PATH`):** Injected `files/share/vulkan/implicit_layer.d` into `VK_ADD_IMPLICIT_LAYER_PATH` (alongside `VK_ADD_LAYER_PATH` fallback), allowing Khronos Vulkan Loader (`>= 1.3.234`) to register `VK_LAYER_FROG_gamescope_wsi_x86_64` as an implicit layer and activate it automatically when Gamescope exports `ENABLE_GAMESCOPE_WSI=1` to child game processes without polluting the compositor's own Vulkan instance.
+
 ## [0.1.1] - 2026-12-01
 
 Runtime and graphics compatibility hotfix verified against real desktop Linux + Wayland + NVIDIA hardware.

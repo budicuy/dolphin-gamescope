@@ -125,12 +125,13 @@ pub fn build_environment_plan(
     let mut plan = EnvironmentPlan::default();
 
     let layer_dir = bundle_root.join("files/share/vulkan/implicit_layer.d");
-    let merged_vk_layers = merge_vk_layer_path(
-        host_env.get("VK_ADD_LAYER_PATH").map(String::as_str),
-        &layer_dir,
-    );
-    plan.set_vars
-        .push(("VK_ADD_LAYER_PATH".to_string(), merged_vk_layers));
+    // VK_ADD_IMPLICIT_LAYER_PATH lets modern Vulkan loaders activate the layer
+    // automatically when Gamescope exports ENABLE_GAMESCOPE_WSI=1 for children;
+    // keep VK_ADD_LAYER_PATH as fallback for older loaders.
+    for env_key in ["VK_ADD_IMPLICIT_LAYER_PATH", "VK_ADD_LAYER_PATH"] {
+        let merged = merge_vk_layer_path(host_env.get(env_key).map(String::as_str), &layer_dir);
+        plan.set_vars.push((env_key.to_string(), merged));
+    }
 
     let keep_steam_rt = is_truthy_env(host_env, "DOLPHIN_GAMESCOPE_KEEP_STEAM_RUNTIME_LD");
     if !keep_steam_rt
@@ -429,6 +430,14 @@ mod tests {
             Some(Path::new("/usr/bin/Xwayland")),
         );
 
+        assert!(plan.set_vars.iter().any(|(k, v)| {
+            k == "VK_ADD_IMPLICIT_LAYER_PATH"
+                && v == &temp
+                    .path()
+                    .join("files/share/vulkan/implicit_layer.d")
+                    .display()
+                    .to_string()
+        }));
         assert!(plan.set_vars.iter().any(|(k, v)| {
             k == "PATH" && v == &format!("{}:/usr/bin:/bin", bin_dir.display())
         }));

@@ -6,7 +6,7 @@ Portable 64-bit nested Gamescope micro-compositor bundle built for desktop Linux
 
 - **Upstream Gamescope `3.17.0` with Official Meson Pruning:** Built cleanly from upstream sources without invasive C++ forks, disabling OpenVR, PipeWire capture, AVIF screenshots, `libei` input emulation, Zenity popups, and test/benchmark targets (while keeping `drm_backend=enabled` for Vulkan DRM render FD / `wp_linux_drm_syncobj` explicit sync and running nested Wayland/SDL by default), plus stripping handheld display Lua profiles (`displays/*.lua`) during packaging.
 - **`x86-64-v3` & Clang-23 ThinLTO:** Compiled for 64-bit `x86-64-v3` with Clang 23 + `lld` ThinLTO against Ubuntu 22.04 (`glibc 2.35`), while keeping the `dolphin-gamescope` Rust wrapper on baseline `x86-64` so `dolphin-gamescope doctor` can report unsupported CPUs cleanly.
-- **Portable 64-bit Vulkan WSI Layer:** Bundles `libVkLayer_FROG_gamescope_wsi_x86_64.so` (with isolated symbol visibility so internal C++ symbols never leak) and injects `<bundle>/files/share/vulkan/implicit_layer.d` into `VK_ADD_LAYER_PATH` without requiring root installation to `/usr`.
+- **Portable 64-bit Vulkan WSI Layer:** Bundles `libVkLayer_FROG_gamescope_wsi_x86_64.so` (with isolated symbol visibility so internal C++ symbols never leak) and injects `<bundle>/files/share/vulkan/implicit_layer.d` into `VK_ADD_IMPLICIT_LAYER_PATH` (and `VK_ADD_LAYER_PATH` fallback) without requiring root installation to `/usr`.
 - **Rust DX11/DX12 Wrapper & Proton Hygiene:**
   - Built-in scaling presets (`native`, `fsr-quality`, `fsr-balanced`, `fsr-performance`, `nis-quality`, `nis-balanced`) with even-aligned render resolution math and automatic monitor detection fallback.
   - Full raw Gamescope passthrough (`--`) where explicit flags always take precedence and raw invocations never force fullscreen or cursor grab.
@@ -98,7 +98,7 @@ cargo clippy --all-targets -- -D warnings
 
 # Package portable directory, ELF audit, tarball, checksum, and latest.json
 ./scripts/package-bundle.sh
-./scripts/generate-release-manifest.sh --tarball dist/Dolphin-Gamescope-x86_64_v3-v0.1.1-20261201.tar.zst --tag v0.1.1
+./scripts/generate-release-manifest.sh --tarball dist/Dolphin-Gamescope-x86_64_v3-v0.1.2-20261201.tar.zst --tag v0.1.2
 
 # Install locally to ~/.local/share/dolphin-launcher/tools/Dolphin-Gamescope/current
 ./scripts/install-local.sh

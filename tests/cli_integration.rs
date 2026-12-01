@@ -37,7 +37,7 @@ fn create_valid_mock_bundle(capture_file: &Path) -> tempfile::TempDir {
     write_mock_executable(
         &root.join("files/bin/gamescope"),
         &format!(
-            "#!/bin/sh\nprintf 'VK=%s\\nPW=%s\\nARGS=%s\\n' \"$VK_ADD_LAYER_PATH\" \"$PROTON_ENABLE_WAYLAND\" \"$*\" > \"{}\"\n",
+            "#!/bin/sh\nprintf 'VK=%s\\nVK_IMP=%s\\nPW=%s\\nARGS=%s\\n' \"$VK_ADD_LAYER_PATH\" \"$VK_ADD_IMPLICIT_LAYER_PATH\" \"$PROTON_ENABLE_WAYLAND\" \"$*\" > \"{}\"\n",
             capture_file.display()
         ),
     );
@@ -136,7 +136,16 @@ fn cli_end_to_end_preset_and_passthrough_against_mock_gamescope() {
         .unwrap();
     assert!(st_preset.success());
     let rec1 = fs::read_to_string(&capture).unwrap();
-    assert!(rec1.contains("implicit_layer.d"), "rec1: {rec1}");
+    assert!(
+        rec1.lines()
+            .any(|l| l.starts_with("VK=") && l.contains("implicit_layer.d")),
+        "rec1 missing VK_ADD_LAYER_PATH: {rec1}"
+    );
+    assert!(
+        rec1.lines()
+            .any(|l| l.starts_with("VK_IMP=") && l.contains("implicit_layer.d")),
+        "rec1 missing VK_ADD_IMPLICIT_LAYER_PATH: {rec1}"
+    );
     assert!(rec1.contains("-W 1920 -H 1080 -w 1280 -h 720 -F fsr -f"), "rec1: {rec1}");
     assert!(rec1.contains("-- proton run Game.exe"), "rec1: {rec1}");
 
